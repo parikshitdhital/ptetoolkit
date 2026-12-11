@@ -49,7 +49,7 @@
 
   <div id="panel">
     <div class="bar"><b id="who"></b><button class="out" id="logout">Logout</button></div>
-    <div><button class="tab on" data-t="t-essay">Essay</button><button class="tab" data-t="t-di">Describe Image</button><button class="tab" data-t="t-swt">Summarize Text</button><button class="tab" data-t="t-acc">Accounts</button></div>
+    <div><button class="tab on" data-t="t-essay">Essay</button><button class="tab" data-t="t-di">Describe Image</button><button class="tab" data-t="t-swt">Summarize Text</button><button class="tab" data-t="t-coll">Collocations</button><button class="tab" data-t="t-acc">Accounts</button></div>
 
     <div class="pane" id="t-essay">
       <h2>Add essay questions</h2>
@@ -69,8 +69,18 @@
       <button class="out" id="di-reset" style="margin-left:6px">Reset to built-in sentences</button>
       <div class="msg" id="di-msg"></div>
 
+      <h2>Image categories (<span id="dc-count">0</span>)</h2>
+      <p class="hint">Students choose one of these under "Select Categories". The picker appears for them once at least one image has a category. Deleting a category never deletes images; they become Uncategorised.</p>
+      <div id="dc-list"></div>
+      <button class="out" id="dc-add" style="margin-top:8px">+ Add category</button>
+      <button id="dc-save">Save categories</button>
+      <button class="out" id="dc-reset" style="margin-left:6px">Reset to the 8 standard types</button>
+      <div class="msg" id="dc-msg"></div>
+
       <h2>Images (<span id="di-count">0</span>)</h2>
       <p class="hint">Students see only the images you add here. If there are none, they see the built-in set. Big photos are shrunk automatically.</p>
+      <div class="hint" style="margin-bottom:4px">New uploads go to:</div>
+      <select id="di-newcat" style="margin-bottom:8px"></select>
       <input type="file" id="di-file" accept="image/*" multiple>
       <input type="file" id="di-replace" accept="image/*" style="display:none">
       <div class="msg" id="di-imsg"></div>
@@ -78,6 +88,8 @@
         <button id="di-importbtn">Import the built-in starter images</button>
         <span class="hint">Copies the 17 starter images into your list so you can rename or delete them.</span>
       </div>
+      <div class="hint" style="margin-top:12px;margin-bottom:4px">Show:</div>
+      <select id="di-filter"></select>
       <div class="grid" id="di-images" style="margin-top:10px"></div>
     </div>
 
@@ -95,6 +107,21 @@
       </div>
       <h2>Passages (<span id="swt-count">0</span>)</h2>
       <div id="swt-list"></div>
+    </div>
+
+    <div class="pane" id="t-coll" style="display:none">
+      <h2>Collocations</h2>
+      <p class="hint">Collocations you add here appear on the Collocations page together with the built-in ones (list, flashcards and both quizzes).</p>
+      <input id="coll-stem" placeholder="First word (e.g. significant)" autocapitalize="off">
+      <input id="coll-answer" placeholder="Second word (e.g. impact)" style="margin-top:8px" autocapitalize="off">
+      <select id="coll-cat" style="margin-top:8px"></select>
+      <input id="coll-example" placeholder="Example sentence" style="margin-top:8px">
+      <input id="coll-meaning" placeholder="Meaning (e.g. a major effect on something)" style="margin-top:8px">
+      <button id="coll-save">Add collocation</button>
+      <button class="out" id="coll-cancel" style="display:none;margin-left:6px">Cancel edit</button>
+      <div class="msg" id="coll-msg"></div>
+      <h2>Your collocations (<span id="coll-count">0</span>)</h2>
+      <div id="coll-list"></div>
     </div>
 
     <div class="pane" id="t-acc" style="display:none">
@@ -144,7 +171,7 @@ async function login(user, pass, silent) {
   $('login').style.display = 'none'; $('panel').style.display = 'block';
   $('who').textContent = isOwner() ? 'Logged in as Owner' : 'Logged in as ' + auth.name + ' (staff teacher)';
   $('ownerOnly').style.display = isOwner() ? 'block' : 'none';
-  loadQuestions(); loadStudents(); loadDI(); loadSWT();
+  loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadColl();
 }
 $('loginBtn').onclick = () => login($('lu').value, $('pw').value, false);
 $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') login($('lu').value, $('pw').value, false); });
@@ -263,7 +290,7 @@ async function loadDI() {
     $('di-note').textContent = 'Students currently see the built-in sentences. Edit them below and press Save to switch to your own version.';
     try { secs = (await seed()).sections; } catch (e) { secs = []; }
   } else $('di-note').textContent = 'Students see these sentences. Click a box to edit, ✕ to delete, or add new ones.';
-  renderSections(secs); renderImages();
+  renderSections(secs); renderCats(); renderImages();
 }
 function renderSections(secs) {
   const box = $('di-sections'); box.innerHTML = '';
@@ -313,18 +340,79 @@ function compress(file) {  // shrink in the browser so uploads stay small and fa
     img.src = url;
   });
 }
-function renderImages() {
+/* ---------- image categories ---------- */
+const diCats = () => diCfg.cats || [];
+const diKnown = id => diCats().some(c => c.id === id);
+const diCatOf = i => diKnown(i.cat) ? i.cat : '';
+function diCount(sel) {
   const imgs = diCfg.images || [];
-  $('di-count').textContent = imgs.length; $('di-images').innerHTML = '';
-  $('di-import').style.display = imgs.length ? 'none' : 'block';
+  return sel === 'all' ? imgs.length : imgs.filter(i => diCatOf(i) === sel).length;
+}
+function fillSelect(sel, first, keep) {
+  const prev = keep !== undefined ? keep : (sel.options.length ? sel.value : first[0][0]);
+  sel.innerHTML = '';
+  first.forEach(f => { const o = document.createElement('option'); o.value = f[0]; o.textContent = f[1]; sel.append(o); });
+  diCats().forEach(c => { const o = document.createElement('option'); o.value = c.id; o.textContent = c.name + (first.length > 1 ? ' (' + diCount(c.id) + ')' : ''); sel.append(o); });
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : first[0][0];
+}
+function fillCatSelects() {
+  fillSelect($('di-newcat'), [['', 'Uncategorised']]);
+  fillSelect($('di-filter'), [['all', 'All images (' + diCount('all') + ')'], ['', 'Uncategorised (' + diCount('') + ')']]);
+}
+function renderCats() {
+  const box = $('dc-list'); box.innerHTML = '';
+  const cats = diCats();
+  $('dc-count').textContent = cats.length;
+  const addRow = (c) => {
+    const r = document.createElement('div'); r.className = 'srow'; r.dataset.id = c.id || '';
+    const i = document.createElement('input'); i.className = 'cn'; i.value = c.name; i.maxLength = 40; i.placeholder = 'Category name (e.g. Bar graph)';
+    const n = document.createElement('small'); n.className = 'hint'; n.style.cssText = 'min-width:62px;align-self:center'; n.textContent = c.id ? diCount(c.id) + ' images' : 'new';
+    const mv = (t, d) => { const b = document.createElement('button'); b.className = 'out'; b.textContent = t; b.title = d < 0 ? 'Move up' : 'Move down'; b.onclick = () => { const sib = d < 0 ? r.previousElementSibling : r.nextElementSibling; if (sib) d < 0 ? box.insertBefore(r, sib) : box.insertBefore(sib, r); }; return b; };
+    const x = document.createElement('button'); x.className = 'del'; x.textContent = '✕'; x.title = 'Delete category';
+    x.onclick = () => {
+      const used = c.id ? diCount(c.id) : 0;
+      if (used && !confirm('"' + c.name + '" has ' + used + ' image(s). They will become Uncategorised (not deleted) once you press Save categories. Continue?')) return;
+      r.remove(); $('dc-count').textContent = box.children.length;
+    };
+    r.append(i, n, mv('↑', -1), mv('↓', 1), x); box.append(r);
+  };
+  cats.forEach(addRow);
+  $('dc-add').onclick = () => { addRow({ id: '', name: '' }); $('dc-count').textContent = box.children.length; box.lastChild.querySelector('input').focus(); };
+  fillCatSelects();
+}
+const readCats = () => [...document.querySelectorAll('#dc-list .srow')].map(r => ({ id: r.dataset.id || undefined, name: r.querySelector('.cn').value.trim() }));
+$('dc-save').onclick = async () => {
+  try { await dcall('POST', { action: 'cats_save', cats: readCats() }); say('dc-msg', 'Saved. Students will see these categories.', true); loadDI(); }
+  catch (e) { say('dc-msg', e.message, false); }
+};
+$('dc-reset').onclick = async () => {
+  if (!confirm('Replace your categories with the 8 standard types? Images in any other category become Uncategorised.')) return;
+  try { await dcall('POST', { action: 'cats_reset' }); say('dc-msg', 'Back to the 8 standard types.', true); loadDI(); }
+  catch (e) { say('dc-msg', e.message, false); }
+};
+$('di-filter').onchange = () => renderImages();
+function renderCats0() {  // refresh the "n images" labels only (keeps any unsaved edits in the name boxes)
+  document.querySelectorAll('#dc-list .srow').forEach(r => { const n = r.querySelector('small'); if (r.dataset.id) n.textContent = diCount(r.dataset.id) + ' images'; });
+}
+
+function renderImages() {
+  const all = diCfg.images || [];
+  $('di-count').textContent = all.length; $('di-images').innerHTML = '';
+  $('di-import').style.display = all.length ? 'none' : 'block';
+  fillCatSelects();
+  const f = $('di-filter').value;
+  const imgs = f === 'all' ? all : all.filter(i => diCatOf(i) === f);
+  if (all.length && !imgs.length) $('di-images').innerHTML = '<p class="hint">No images in this category yet.</p>';
   imgs.forEach(i => {
     const c = document.createElement('div'); c.className = 'ic';
-    c.innerHTML = '<img loading="lazy" alt=""><div class="t"></div>';
+    c.innerHTML = '<img loading="lazy" alt=""><div class="t"></div><select class="ci" style="margin-top:4px;font-size:12px;padding:4px"></select>';
+    const cs = c.querySelector('.ci'); fillSelect(cs, [['', 'Uncategorised']], diCatOf(i));
+    cs.onchange = async () => { try { await dcall('POST', { action: 'image_edit', id: i.id, cat: cs.value }); i.cat = cs.value; say('di-imsg', 'Category saved.', true); renderCats0(); renderImages(); } catch (e) { say('di-imsg', e.message, false); cs.value = diCatOf(i); } };
     c.querySelector('img').src = '/api/describe?img=' + encodeURIComponent(i.id);
     c.querySelector('.t').textContent = i.title || '(no title)';
     const mk = (t, cls, fn) => { const b = document.createElement('button'); b.textContent = t; b.className = cls; b.onclick = fn; c.append(b); };
     mk('Rename', 'out', async () => { const t = prompt('Title for this image (only you see it):', i.title || ''); if (t !== null) { try { await dcall('POST', { action: 'image_edit', id: i.id, title: t }); loadDI(); } catch (e) { say('di-imsg', e.message, false); } } });
-    mk('Replace', 'out', () => { $('di-replace').onchange = async () => { const f = $('di-replace').files[0]; $('di-replace').value = ''; if (!f) return; try { const data = await compress(f); await dcall('POST', { action: 'image_add', title: i.title, data }); await dcall('DELETE', null, '?img=' + encodeURIComponent(i.id)); say('di-imsg', 'Image replaced.', true); loadDI(); } catch (e) { say('di-imsg', e.message, false); } }; $('di-replace').click(); });
+    mk('Replace', 'out', () => { $('di-replace').onchange = async () => { const f = $('di-replace').files[0]; $('di-replace').value = ''; if (!f) return; try { const data = await compress(f); await dcall('POST', { action: 'image_add', cat: i.cat || '', title: i.title, data }); await dcall('DELETE', null, '?img=' + encodeURIComponent(i.id)); say('di-imsg', 'Image replaced.', true); loadDI(); } catch (e) { say('di-imsg', e.message, false); } }; $('di-replace').click(); });
     mk('Delete', 'del', async () => { if (confirm('Delete this image?')) { try { await dcall('DELETE', null, '?img=' + encodeURIComponent(i.id)); loadDI(); } catch (e) { say('di-imsg', e.message, false); } } });
     $('di-images').append(c);
   });
@@ -333,7 +421,7 @@ $('di-file').onchange = async () => {
   const files = [...$('di-file').files]; $('di-file').value = '';
   let n = 0;
   for (const f of files) {
-    try { say('di-imsg', 'Uploading ' + (++n) + ' of ' + files.length + '...', true); const data = await compress(f); await dcall('POST', { action: 'image_add', title: f.name.replace(/\.[^.]+$/, ''), data }); }
+    try { say('di-imsg', 'Uploading ' + (++n) + ' of ' + files.length + '...', true); const data = await compress(f); await dcall('POST', { action: 'image_add', cat: $('di-newcat').value, title: f.name.replace(/\.[^.]+$/, ''), data }); }
     catch (e) { say('di-imsg', f.name + ': ' + e.message, false); return; }
   }
   say('di-imsg', files.length + ' image(s) added.', true); loadDI();
@@ -393,6 +481,50 @@ $('swt-importbtn').onclick = async () => {
   } catch (e) { say('swt-msg', e.message, false); }
 };
 
+/* ---------- collocations (added to the built-in list on the Collocations page) ---------- */
+const COLL_CATS = ['Adjective + Noun', 'Verb + Noun', 'Adverb + Adjective', 'Noun + Noun', 'Verb + Preposition', 'Fixed Academic Phrases'];  // same order as collocations.html
+let collEditId = null;
+$('coll-cat').innerHTML = '<option value="">Choose type…</option>' + COLL_CATS.map((c, i) => '<option value="' + i + '">' + c + '</option>').join('');
+async function loadColl() {
+  const d = await fetch('/api/content?tool=coll').then(r => r.json()).catch(() => ({ items: [] }));
+  const items = (d.items || []).slice().sort((a, b) => (a.cat - b.cat));
+  $('coll-count').textContent = items.length;
+  $('coll-list').innerHTML = items.length ? '' : '<p class="hint">Nothing added yet. Students see the built-in collocations.</p>';
+  items.forEach(it => {
+    const row = document.createElement('div'); row.className = 'q';
+    const info = document.createElement('div');
+    info.innerHTML = '<b></b><span class="badge"></span><br><small></small>';
+    info.querySelector('b').textContent = it.stem + ' ' + it.answer;
+    info.querySelector('.badge').textContent = COLL_CATS[it.cat] || '';
+    info.querySelector('small').textContent = it.meaning + ' · ' + it.example;
+    const box = document.createElement('div'); box.style.cssText = 'display:flex;gap:6px';
+    const mk = (t, cls, fn) => { const b = document.createElement('button'); b.textContent = t; b.className = cls; b.style.margin = 0; b.onclick = fn; box.append(b); };
+    mk('Edit', 'out', () => {
+      collEditId = it.id; $('coll-stem').value = it.stem; $('coll-answer').value = it.answer; $('coll-cat').value = String(it.cat);
+      $('coll-example').value = it.example; $('coll-meaning').value = it.meaning;
+      $('coll-save').textContent = 'Save changes'; $('coll-cancel').style.display = 'inline-block'; $('coll-stem').scrollIntoView({ behavior: 'smooth' });
+    });
+    mk('Delete', 'del', async () => { if (confirm('Delete "' + it.stem + ' ' + it.answer + '"?')) { try { await ccall('DELETE', null, '?tool=coll&id=' + encodeURIComponent(it.id)); if (collEditId === it.id) collReset(); loadColl(); } catch (e) { say('coll-msg', e.message, false); } } });
+    row.append(info, box); $('coll-list').append(row);
+  });
+}
+function collReset(keepType) {
+  collEditId = null;
+  ['coll-stem', 'coll-answer', 'coll-example', 'coll-meaning'].forEach(id => $(id).value = '');
+  if (!keepType) $('coll-cat').value = '';
+  $('coll-save').textContent = 'Add collocation'; $('coll-cancel').style.display = 'none';
+}
+$('coll-cancel').onclick = () => collReset();
+$('coll-save').onclick = async () => {
+  const item = { stem: $('coll-stem').value, answer: $('coll-answer').value, cat: $('coll-cat').value, example: $('coll-example').value, meaning: $('coll-meaning').value };
+  const editing = !!collEditId;
+  try {
+    if (editing) await ccall('PUT', { tool: 'coll', id: collEditId, item });
+    else await ccall('POST', { tool: 'coll', item });
+    say('coll-msg', editing ? 'Changes saved.' : 'Collocation added.', true); collReset(!editing); loadColl();
+  } catch (e) { say('coll-msg', e.message, false); }
+};
+
 /* ---------- other tools' progress, shown under a student's history ---------- */
 const PROGRESS_TOOLS = [['swt', 'Summarize Written Text'], ['di', 'Describe Image'], ['coll', 'Collocations']];
 async function showProgress(s, box) {
@@ -422,7 +554,7 @@ async function showProgress(s, box) {
 try {
   const saved = JSON.parse(sessionStorage.getItem('tauth') || 'null');
   if (saved && saved.owner) login('', saved.pass, true);
-  else if (saved && saved.token) { auth = saved; fetch('/api/questions?auth=1', { headers: hdr() }).then(r => { if (r.ok) { $('login').style.display = 'none'; $('panel').style.display = 'block'; $('who').textContent = 'Logged in as ' + auth.name + ' (staff teacher)'; $('ownerOnly').style.display = 'none'; loadQuestions(); loadStudents(); loadDI(); loadSWT(); } else auth = null; }); }
+  else if (saved && saved.token) { auth = saved; fetch('/api/questions?auth=1', { headers: hdr() }).then(r => { if (r.ok) { $('login').style.display = 'none'; $('panel').style.display = 'block'; $('who').textContent = 'Logged in as ' + auth.name + ' (staff teacher)'; $('ownerOnly').style.display = 'none'; loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadColl(); } else auth = null; }); }
 } catch (e) {}
 </script>
 </body>

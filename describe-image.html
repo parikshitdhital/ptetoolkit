@@ -50,6 +50,20 @@
       font-size: 13px;
     }
 
+    /* ── category picker ── */
+    #cat-bar { position: relative; display: none; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    #cat-btn { padding: 7px 14px; border-radius: 6px; border: 1.5px solid #1e2a78; background: #fff; color: #1e2a78; font-size: 14px; font-weight: 600; cursor: pointer; }
+    #cat-btn[aria-expanded="true"] { background: #1e2a78; color: #fff; }
+    #cat-current { font-size: 13px; color: #555; }
+    #cat-menu { display: none; position: absolute; top: 100%; left: 0; z-index: 40; margin-top: 4px; min-width: 250px; max-width: 100%; max-height: 60vh; overflow-y: auto; background: #fff; border: 1px solid #ccc; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.18); padding: 4px; }
+    #cat-menu.open { display: block; }
+    .cat-opt { display: flex; justify-content: space-between; gap: 14px; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-radius: 6px; background: #fff; font-size: 14px; color: #111; cursor: pointer; }
+    .cat-opt:hover:not(:disabled) { background: #f0f2ff; }
+    .cat-opt.active { background: #e8eaf6; color: #1e2a78; font-weight: 700; }
+    .cat-opt:disabled { color: #aaa; cursor: default; }
+    .cat-opt .n { color: #6b7280; font-size: 13px; }
+    .cat-opt.all { border-bottom: 1px solid #eee; border-radius: 6px 6px 0 0; }
+
     /* ── split ── */
     #main {
       display: flex;
@@ -338,6 +352,13 @@
 
   <h1>PTE – Describe Image</h1>
 
+  <!-- image type picker (only shown once images have categories) -->
+  <div id="cat-bar">
+    <button id="cat-btn" type="button" aria-haspopup="true" aria-expanded="false">Select Categories ▾</button>
+    <span id="cat-current"></span>
+    <div id="cat-menu"></div>
+  </div>
+
   <!-- image box -->
   <div id="image-box">
     <span style="color:#aaa;font-size:13px">Loading…</span>
@@ -502,7 +523,9 @@ const DEFAULT_SECTIONS = [
 ];
 
 /* ── LIVE CONTENT (from the teacher panel; built-ins are the fallback) ── */
-let IMAGES = DEFAULT_IMAGES;
+let ITEMS = DEFAULT_IMAGES.map(src => ({ src, cat: "" }));   // every image: { src, cat }
+let CATS = [];                                                 // categories: { id, name }
+let IMAGES = DEFAULT_IMAGES;                                   // images in the category being shown
 let SECTIONS = DEFAULT_SECTIONS;
 async function loadConfig() {
   try {
@@ -512,7 +535,11 @@ async function loadConfig() {
     if (!r.ok) return;
     const cfg = await r.json();
     if (cfg.sections && cfg.sections.length) SECTIONS = cfg.sections;
-    if (cfg.images && cfg.images.length) IMAGES = cfg.images.map(i => "/api/describe?img=" + encodeURIComponent(i.id));
+    if (cfg.images && cfg.images.length) {
+      ITEMS = cfg.images.map(i => ({ src: "/api/describe?img=" + encodeURIComponent(i.id), cat: i.cat || "" }));
+      IMAGES = ITEMS.map(i => i.src);
+      if (Array.isArray(cfg.cats)) CATS = cfg.cats.filter(c => c && c.id && c.name);
+    }
   } catch (e) { /* offline or no backend: keep the built-in sentences and images */ }
 }
 
@@ -528,10 +555,75 @@ function showImage(idx) {
 }
 
 function shuffle() {
+  if (!IMAGES.length) return;
   let next;
   do { next = Math.floor(Math.random() * IMAGES.length); }
   while (IMAGES.length > 1 && next === currentIdx);
   showImage(next);
+}
+
+/* ── CATEGORIES (image types) ── */
+let catSel = "all";
+const CAT_KEY = "pte_di_cat";
+function inCat(item, sel) {
+  const known = CATS.some(c => c.id === item.cat);
+  if (sel === "all") return true;
+  if (sel === "_none") return !known;
+  return item.cat === sel;
+}
+function catCount(sel) { return ITEMS.filter(i => inCat(i, sel)).length; }
+function catLabel(sel) {
+  if (sel === "all") return "All Images";
+  if (sel === "_none") return "Uncategorised";
+  const c = CATS.find(c => c.id === sel); return c ? c.name : "All Images";
+}
+function applyCat(sel) {
+  catSel = sel;
+  IMAGES = ITEMS.filter(i => inCat(i, sel)).map(i => i.src);
+  try { localStorage.setItem(CAT_KEY, sel); } catch (e) {}
+  const n = IMAGES.length;
+  document.getElementById("cat-current").textContent = "Showing: " + catLabel(sel) + " (" + n + (n === 1 ? " image)" : " images)");
+  renderCatMenu();
+  if (n) showImage(0);
+  else document.getElementById("image-box").innerHTML = '<span style="color:#888;font-size:13px">No images in this category yet.</span>';
+}
+function renderCatMenu() {
+  const menu = document.getElementById("cat-menu");
+  menu.innerHTML = "";
+  const add = (sel, text, cls) => {
+    const n = catCount(sel);
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "cat-opt " + (cls || "") + (sel === catSel ? " active" : "");
+    b.disabled = n === 0;
+    const t = document.createElement("span"); t.textContent = text;
+    const c = document.createElement("span"); c.className = "n"; c.textContent = n;
+    b.append(t, c);
+    b.onclick = () => { closeCatMenu(); applyCat(sel); };
+    menu.appendChild(b);
+  };
+  add("all", "All Images", "all");
+  CATS.forEach(c => add(c.id, c.name));
+  if (catCount("_none") > 0) add("_none", "Uncategorised");
+}
+function closeCatMenu() {
+  document.getElementById("cat-menu").classList.remove("open");
+  document.getElementById("cat-btn").setAttribute("aria-expanded", "false");
+}
+function initCategories() {
+  // Students only see the picker once at least one image has a category.
+  const anyCategorised = CATS.length && ITEMS.some(i => CATS.some(c => c.id === i.cat));
+  if (!anyCategorised) { showImage(0); return; }
+  document.getElementById("cat-bar").style.display = "flex";
+  const btn = document.getElementById("cat-btn");
+  btn.onclick = e => {
+    e.stopPropagation();
+    const open = document.getElementById("cat-menu").classList.toggle("open");
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+  document.addEventListener("click", e => { if (!document.getElementById("cat-bar").contains(e.target)) closeCatMenu(); });
+  let saved = "all";
+  try { saved = localStorage.getItem(CAT_KEY) || "all"; } catch (e) {}
+  applyCat(saved !== "all" && catCount(saved) > 0 ? saved : "all");
 }
 
 /* ── BUILD LHS ── */
@@ -674,7 +766,7 @@ function loadSaved() {
 
 /* ── INIT ── */
 loadSaved();
-loadConfig().then(() => { buildSections(); showImage(0); });
+loadConfig().then(() => { buildSections(); initCategories(); });
 
 </script>
 <div id="toast" onclick="document.getElementById('rhs').scrollIntoView({behavior:'smooth'})"></div>
