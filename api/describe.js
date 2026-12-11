@@ -2,6 +2,13 @@ const L = require('./_lib.js');
 const SECTIONS = 'pte:di:sections';   // JSON array of { label, sentences: [text] }
 const META = 'pte:di:imgmeta';        // hash: id -> { id, title, created }
 const DATA = 'pte:di:imgdata';        // hash: id -> data URL (compressed image)
+const CATS = 'pte:di:cats';           // JSON array of { id, name } - the image types students can pick from
+const DEFAULT_CATS = [
+  { id: 'bar', name: 'Bar graph' }, { id: 'line', name: 'Line graph' }, { id: 'map', name: 'Map' },
+  { id: 'table', name: 'Table' }, { id: 'process', name: 'Process diagram / flowchart' },
+  { id: 'picture', name: 'Pictures / diagrams' }, { id: 'pie', name: 'Pie chart' }, { id: 'pyramid', name: 'Pyramid' },
+];
+const MAX_CATS = 20;
 const MAX_IMG = 450000;               // characters of data URL (images are shrunk in the browser first)
 
 function cleanSections(input) {
@@ -15,6 +22,30 @@ function cleanSections(input) {
     out.push({ label, sentences });
   }
   return out;
+}
+
+function cleanCats(input) {
+  if (!Array.isArray(input) || input.length > MAX_CATS) return null;
+  const out = [], names = new Set();
+  for (const c of input) {
+    const name = String((c && c.name) || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!name) return null;
+    if (names.has(name.toLowerCase())) return { dup: name };
+    names.add(name.toLowerCase());
+    let id = String((c && c.id) || '');
+    if (!/^[A-Za-z0-9_-]{1,24}$/.test(id) || out.some(x => x.id === id)) id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + out.length;
+    out.push({ id, name });
+  }
+  return out;
+}
+
+// Images whose category no longer exists become "uncategorised" (they are never deleted)
+async function fixOrphans(redis, cats) {
+  const ids = new Set(cats.map(c => c.id));
+  const meta = (await redis.hgetall(META)) || {};
+  const fix = {};
+  Object.values(meta).forEach(m => { if (m && m.cat && !ids.has(m.cat)) fix[m.id] = Object.assign({}, m, { cat: '' }); });
+  if (Object.keys(fix).length) await redis.hset(META, fix);
 }
 
 module.exports = async (req, res) => {
@@ -35,10 +66,15 @@ module.exports = async (req, res) => {
       const sections = (await redis.get(SECTIONS)) || [];
       const meta = (await redis.hgetall(META)) || {};
       const images = Object.values(meta).sort((a, b) => String(a.created).localeCompare(String(b.created)))
-        .map(i => ({ id: i.id, title: i.title || '' }));
+        .map(i => ({ id: i.id, title: i.title || '', cat: i.cat || '' }));
+      const storedCats = await redis.get(CATS);
+      const cats = Array.isArray(storedCats) ? storedCats : DEFAULT_CATS;
       res.setHeader('Cache-Control', 'no-store');
-      return res.status(200).json({ sections, images });
+      return res.status(200).json({ sections, images, cats });
     }
+
+    const currentCats = async () => { const c = await redis.get(CATS); return Array.isArray(c) ? c : DEFAULT_CATS; };
+    const validCat = async v => { v = String(v || ''); return v && (await currentCats()).some(c => c.id === v) ? v : ''; };
 
     // ---------- everything below: owner or staff teacher ----------
     const actor = await L.getActor(req, redis);
@@ -56,19 +92,30 @@ module.exports = async (req, res) => {
         await redis.del(SECTIONS);
         return res.status(200).json({ ok: true });
       }
+      if (b.action === 'cats_save' || b.action === 'cats_reset') {
+        const clean = b.action === 'cats_reset' ? DEFAULT_CATS : cleanCats(b.cats);
+        if (!clean) return res.status(400).json({ error: 'Each category needs a name (up to ' + MAX_CATS + ' categories).' });
+        if (clean.dup) return res.status(400).json({ error: 'Two categories are both called "' + clean.dup + '". Please use different names.' });
+        await redis.set(CATS, clean);
+        await fixOrphans(redis, clean);
+        return res.status(200).json({ ok: true, cats: clean });
+      }
       if (b.action === 'image_add') {
         const data = String(b.data || '');
         if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data)) return res.status(400).json({ error: 'That is not a valid image.' });
         if (data.length > MAX_IMG) return res.status(400).json({ error: 'Image is too large even after shrinking. Try a smaller picture.' });
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         await redis.hset(DATA, { [id]: data });
-        await redis.hset(META, { [id]: { id, title: String(b.title || '').trim().slice(0, 80), created: new Date().toISOString() } });
+        await redis.hset(META, { [id]: { id, title: String(b.title || '').trim().slice(0, 80), cat: await validCat(b.cat), created: new Date().toISOString() } });
         return res.status(200).json({ ok: true, id });
       }
       if (b.action === 'image_edit') {
         const m = await redis.hget(META, String(b.id || ''));
         if (!m) return res.status(404).json({ error: 'Image not found' });
-        await redis.hset(META, { [m.id]: Object.assign({}, m, { title: String(b.title || '').trim().slice(0, 80) }) });
+        const upd = {};
+        if (b.title !== undefined) upd.title = String(b.title || '').trim().slice(0, 80);
+        if (b.cat !== undefined) upd.cat = await validCat(b.cat);
+        await redis.hset(META, { [m.id]: Object.assign({}, m, upd) });
         return res.status(200).json({ ok: true });
       }
       return res.status(400).json({ error: 'Unknown action' });
