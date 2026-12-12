@@ -50,6 +50,9 @@
       font-size: 13px;
     }
 
+    /* ── category label under the image ── */
+    #img-cat { display: none; width: fit-content; max-width: 100%; margin: 6px auto 4px; padding: 4px 14px; border-radius: 999px; background: #e8eaf6; color: #1e2a78; font-size: 13px; font-weight: 700; text-align: center; }
+
     /* ── category picker ── */
     #cat-bar { position: relative; display: none; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
     #cat-btn { padding: 7px 14px; border-radius: 6px; border: 1.5px solid #1e2a78; background: #fff; color: #1e2a78; font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -363,6 +366,7 @@
   <div id="image-box">
     <span style="color:#aaa;font-size:13px">Loading…</span>
   </div>
+  <div id="img-cat"></div>
   <button id="shuffle-btn" onclick="shuffle()">🔀 Shuffle</button>
 
   <!-- lhs + rhs -->
@@ -552,6 +556,15 @@ function showImage(idx) {
   document.getElementById("image-box").innerHTML =
     `<img src="${IMAGES[idx]}" alt="Describe this"
       onerror="this.parentElement.innerHTML='<span style=color:#c00;font-size:13px>⚠ Image failed to load.</span>'" />`;
+  showImageLabel(IMAGES[idx]);
+}
+// shows which category the current image belongs to (hidden for uncategorised images)
+function showImageLabel(src) {
+  const el = document.getElementById("img-cat");
+  const item = ITEMS.find(i => i.src === src);
+  const cat = item && CATS.find(c => c.id === item.cat);
+  el.textContent = cat ? cat.name : "";
+  el.style.display = cat ? "block" : "none";
 }
 
 function shuffle() {
@@ -585,7 +598,7 @@ function applyCat(sel) {
   document.getElementById("cat-current").textContent = "Showing: " + catLabel(sel) + " (" + n + (n === 1 ? " image)" : " images)");
   renderCatMenu();
   if (n) showImage(0);
-  else document.getElementById("image-box").innerHTML = '<span style="color:#888;font-size:13px">No images in this category yet.</span>';
+  else { document.getElementById("image-box").innerHTML = '<span style="color:#888;font-size:13px">No images in this category yet.</span>'; document.getElementById("img-cat").style.display = "none"; }
 }
 function renderCatMenu() {
   const menu = document.getElementById("cat-menu");
