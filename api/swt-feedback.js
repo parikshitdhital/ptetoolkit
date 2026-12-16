@@ -166,7 +166,7 @@ module.exports = async (req, res) => {
         systemInstruction: { parts: [{ text: SYSTEM }] },
         contents: [{ role: 'user', parts: [{ text: 'PASSAGE:\n' + passage + '\n\nSTUDENT ANSWER:\n' + answer + '\n\nFACTS:\n' + JSON.stringify(facts) }] }],
         generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
-      }));
+      }), { thinking: process.env.SWT_THINKING || 'low' });
       if (out.json) ai = out.json; else { aiDown = true; failInfo = out.busy ? out : { cause: 'key' }; }
     } else aiDown = true;
 

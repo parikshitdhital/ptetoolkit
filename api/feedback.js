@@ -16,10 +16,29 @@ HOW TO MARK
 2. Check the intro: (a) the topic phrase is a broad noun phrase that fits "... has become a subject of growing debate in recent times"; (b) the swap line matches the essay type; (c) there is a roadmap sentence.
 3. Check each body paragraph for Point > Reason > Example > Mini-conclusion, with the guide's connectors. The two examples must be genuinely different.
 4. Check the conclusion rephrases the intro (not copied) and ends with a forward-looking sentence.
-5. Score the PTE traits: content 0-3, dsc (development, structure, coherence) 0-2, grammar 0-2, glr (general linguistic range) 0-2, vocab 0-2, spelling 0-2. Do NOT score form; the server does it from the word count. If the essay is off-topic, content is 0.
+5. Score the PTE traits: content 0-3, dsc (development, structure, coherence) 0-2, grammar 0-2, glr (general linguistic range) 0-2, vocab 0-2, spelling 0-2. Follow the SCORING RULES below. Do NOT score form; the server does it from the word count. If the essay is off-topic, content is 0.
 6. For each paragraph (Introduction, Body 1, Body 2, Conclusion) give an indicative mark out of 90 for that paragraph's quality, 2-4 short "worked" points, 2-4 "improve" points, and 1-3 "alternatives": better or more template-aligned sentences the student could have written, based on THEIR own ideas. If a paragraph is missing, give 0 and say so.
 
-STYLE: speak directly to the student ("you"), warm and specific, simple English (the students are non-native speakers). Quote short phrases from their essay when pointing at problems. Never invent text the student did not write. Be honest: do not inflate marks.
+SCORING RULES (the score must be FAIR and ENCOURAGING):
+- Listing mistakes and scoring a trait are two separate jobs. Point out EVERY mistake in "marks" and in your comments, but do NOT take marks off for each mistake. Score each trait by choosing the level whose description fits best.
+- If an essay sits between two levels, always give the HIGHER one. A few small slips never lower a level.
+- content (0-3): 3 = answers every part of the question, stays on topic, and develops the ideas with relevant reasons and examples; 2 = answers the question but one part or one example is thin or general; 1 = only partly answers, or is mostly general or repetitive; 0 = off-topic or unreadable.
+- dsc (0-2): 2 = clear introduction, body paragraphs and conclusion, sensible linking, ideas in a logical order; 1 = some structure but a part is missing or the linking is weak; 0 = no clear structure.
+- grammar (0-2): 2 = mostly correct sentences with only occasional minor errors (articles, plurals, prepositions, small agreement slips) that never block meaning; 1 = noticeable errors, several in each paragraph, but the meaning is still clear; 0 = frequent errors that often make the meaning unclear.
+- glr (0-2): 2 = some variety in sentence types (for example a few longer or complex sentences and different linking words) used mostly correctly; 1 = mostly simple or repeated structures; 0 = very limited range.
+- vocab (0-2): 2 = suitable topic words with some variety, and the odd wrong word choice is fine; 1 = adequate but repetitive, or several wrong word choices; 0 = very limited or often wrong.
+- spelling (0-2): 2 = no spelling errors, or up to 2 small ones; 1 = 3 to 5 errors; 0 = more than 5.
+- A student who follows the guide's template, stays on topic and writes understandable English with some small errors should normally get 2 or 3 for content, 2 for dsc, and 1 or 2 for the other traits. Give a 0 only when the description clearly fits.
+- Paragraph marks ("score90") must follow this same fair standard.
+
+MARKS (the list of highlighted mistakes):
+- "marks" lists the real mistakes in the student's essay: grammar, spelling, wrong or unnatural word choice, punctuation, word order, missing words and extra words. Do NOT put style preferences or template suggestions here (those belong in "alternatives").
+- "wrong" must be copied EXACTLY, character for character, from the student's essay (same spelling, capital letters and punctuation). Use the SHORTEST span that shows the mistake, usually 1 to 5 words. Never a whole sentence.
+- "fix" is what should replace "wrong". If the words should simply be deleted, use an empty string. For a missing word, put the neighbouring word or words in "wrong" and write them again with the missing word added in "fix".
+- "why" is ONE short sentence of at most 15 words, in simple English: what is wrong and the rule.
+- List each mistake once, in the order they appear in the essay. The spans must not overlap. Maximum 40 items. If there are no mistakes, return an empty list.
+
+STYLE: speak directly to the student ("you"), warm and specific, simple English (the students are non-native speakers). Quote short phrases from their essay when pointing at problems. Never invent text the student did not write. Be honest about mistakes in your comments, but score fairly using the SCORING RULES.
 
 OUTPUT: return ONLY valid JSON, no markdown, exactly this shape:
 {
@@ -40,6 +59,7 @@ OUTPUT: return ONLY valid JSON, no markdown, exactly this shape:
    {"name": "Body 2", "score90": 0, "worked": [], "improve": [], "alternatives": []},
    {"name": "Conclusion", "score90": 0, "worked": [], "improve": [], "alternatives": []}
  ],
+ "marks": [{"wrong": "exact words from the essay", "fix": "replacement words", "why": "short reason", "type": "grammar | spelling | vocabulary | punctuation | word order | missing word | extra word"}],
  "summary": "2-3 encouraging sentences",
  "top_fixes": ["the 3 most valuable things to fix next time"]
 }`;
@@ -53,6 +73,38 @@ async function overLimit(redis, username) {
 }
 async function countUse(redis, username) {
   try { const n = await redis.incr(useKey(username)); if (n === 1) await redis.expire(useKey(username), 86400); } catch (e) {}
+}
+
+// ── Highlighted mistakes ──
+// The AI says which words are wrong; we only keep those that really appear in the student's essay,
+// and store where they are (start/end positions), so nothing invented can ever be highlighted.
+const MARK_TYPES = ['grammar', 'spelling', 'vocabulary', 'punctuation', 'word order', 'missing word', 'extra word'];
+function buildMarks(essay, raw) {
+  if (!Array.isArray(raw)) return [];
+  const isWordChar = ch => !!ch && /[\p{L}\p{N}]/u.test(ch);
+  const taken = [], out = [], lower = essay.toLowerCase();
+  let cursor = 0;
+  const free = (s, e) => !taken.some(t => s < t[1] && e > t[0]);
+  const edgeOk = (hay, i, len) => !(isWordChar(hay[i]) && isWordChar(hay[i - 1])) && !(isWordChar(hay[i + len - 1]) && isWordChar(hay[i + len]));   // never match inside another word
+  const find = (hay, needle, from) => {
+    let i = hay.indexOf(needle, from);
+    while (i !== -1 && !(free(i, i + needle.length) && edgeOk(hay, i, needle.length))) i = hay.indexOf(needle, i + 1);
+    return i;
+  };
+  for (const m of raw.slice(0, 80)) {
+    const wrong = String((m && m.wrong) || '').trim();
+    if (!wrong || wrong.length > 120) continue;
+    const fix = String((m && m.fix) || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
+    if (fix === wrong) continue;
+    let i = find(essay, wrong, cursor);
+    if (i === -1) i = find(essay, wrong, 0);
+    if (i === -1) { const lw = wrong.toLowerCase(); i = find(lower, lw, cursor); if (i === -1) i = find(lower, lw, 0); }
+    if (i === -1) continue;
+    taken.push([i, i + wrong.length]); cursor = i + wrong.length;
+    const type = String((m && m.type) || '').toLowerCase().trim();
+    out.push({ s: i, e: i + wrong.length, fix, why: String((m && m.why) || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 160), type: MARK_TYPES.includes(type) ? type : 'mistake' });
+  }
+  return out.sort((a, b) => a.s - b.s).slice(0, 40);
 }
 
 // Free-tier reliability: try each model in turn, retry a few rounds, stay inside Vercel's time limit
@@ -96,7 +148,7 @@ module.exports = async (req, res) => {
       contents: [{ role: 'user', parts: [{ text: 'QUESTION:\n' + question + '\n\nSTUDENT ESSAY (' + words + ' words):\n' + essay }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
     });
-    const out = await G.askGemini(payload, { deadlineMs: 50000, rounds: 4 });
+    const out = await G.askGemini(payload, { deadlineMs: 50000, rounds: 4, attemptMs: 30000, thinking: process.env.ESSAY_THINKING || 'low' });
     if (out.fatal) return pend({ cause: 'key' }, 500);
     if (out.busy) return pend(out, 503);
     const fb = out.json;
@@ -112,6 +164,8 @@ module.exports = async (req, res) => {
     Object.keys(MAX).forEach(k => { fb.criteria[k] = Object.assign({}, fb.criteria[k], { score: sc[k], max: MAX[k] }); });
     fb.criteria.form.comment = words + ' words. ' + (sc.form === 2 ? 'Within the 200-300 range.' : 'The target is 200-300 words.');
     fb.word_count = words;
+    fb.marks = buildMarks(essay, fb.marks);   // only mistakes that really appear in the essay are kept
+    fb.essay_text = essay;
     fb.overall = Math.round((raw / 15) * 90);
 
     try {  // save (or complete the pending record) in this student's history

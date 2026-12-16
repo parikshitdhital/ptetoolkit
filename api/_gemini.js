@@ -42,34 +42,71 @@ const MESSAGES = {
   key: 'The AI service is not set up correctly.'
 };
 
+// ── Thinking control ──────────────────────────────────────────────────────────
+// Gemini models "think" before answering, which is slow and uses up the free quota. We cap it.
+// Newer (Gemini 3+) models take a thinking LEVEL, older (2.5) models take a token BUDGET, and sending the wrong kind
+// is rejected with a 400. So for each model we try the likely setting first and fall back, ending with "no setting".
+const BUDGETS = { minimal: 0, low: 1024, medium: 4096, high: 8192 };
+const goodVariant = {};   // model|effort -> the variant that worked (remembered while the server instance stays warm)
+function thinkingVariants(model, effort) {
+  const e = String(effort || '').toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(BUDGETS, e)) return [null];   // not set: leave the model's own default
+  const budget = { thinkingConfig: { thinkingBudget: BUDGETS[e] } };
+  const level = lv => ({ thinkingConfig: { thinkingLevel: lv } });
+  const older = /(^|[^0-9])(1\.5|2\.0|2\.5)([^0-9]|$)/.test(model);
+  if (older) return [budget, null];
+  return e === 'minimal' ? [level('minimal'), level('low'), budget, null] : [level(e), budget, null];
+}
+function withThinking(base, variant) {
+  const b = JSON.parse(JSON.stringify(base));
+  b.generationConfig = b.generationConfig || {};
+  if (variant) Object.assign(b.generationConfig, variant);
+  return JSON.stringify(b);
+}
+
+// opts: deadlineMs, rounds, attemptMs (time allowed per try), thinking ('minimal' | 'low' | 'medium' | 'high')
 async function askGemini(payload, opts) {
   opts = opts || {};
-  const deadline = Date.now() + (opts.deadlineMs || 40000), rounds = opts.rounds || 3;
+  const deadline = Date.now() + (opts.deadlineMs || 40000), rounds = opts.rounds || 3, attemptMs = opts.attemptMs || 20000;
+  const base = typeof payload === 'string' ? JSON.parse(payload) : payload;
   const seen = new Set(); let retryAfter = null;
   for (let round = 0; round < rounds; round++) {
     for (const model of MODELS) {
-      const left = deadline - Date.now();
-      if (left < 5000) return pick(seen, retryAfter);
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), Math.min(20000, left));
-      try {
-        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-          method: 'POST', signal: ctl.signal,
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-          body: payload
-        });
-        if (!r.ok) {
-          const c = classify(r.status, await r.text().catch(() => ''));
-          if (c.fatal) return { fatal: true, cause: 'key', status: c.status };
-          seen.add(c.cause); if (c.retryAfterSec) retryAfter = Math.max(retryAfter || 0, c.retryAfterSec);
-          continue;
-        }
-        const data = await r.json();
-        let txt = (((data.candidates || [])[0] || {}).content || {}).parts;
-        txt = (txt || []).map(p => p.text || '').join('').replace(/```json|```/g, '').trim();
-        return { json: JSON.parse(txt) };
-      } catch (e) { seen.add('overloaded'); /* timeout, network problem or bad JSON */ }
-      finally { clearTimeout(timer); }
+      const variants = thinkingVariants(model, opts.thinking);
+      const ck = model + '|' + (opts.thinking || '');
+      let vi = Math.min(goodVariant[ck] || 0, variants.length - 1);
+      while (true) {
+        const left = deadline - Date.now();
+        if (left < 5000) return pick(seen, retryAfter);
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), Math.min(attemptMs, left));
+        try {
+          const t0 = Date.now();
+          const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+            method: 'POST', signal: ctl.signal,
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+            body: withThinking(base, variants[vi])
+          });
+          if (!r.ok) {
+            const errText = await r.text().catch(() => '');
+            if (r.status === 400 && /think/i.test(errText) && vi < variants.length - 1) { vi++; continue; }   // this model dislikes that thinking setting: try the next
+            const c = classify(r.status, errText);
+            if (c.fatal) return { fatal: true, cause: 'key', status: c.status };
+            seen.add(c.cause); if (c.retryAfterSec) retryAfter = Math.max(retryAfter || 0, c.retryAfterSec);
+            break;
+          }
+          const data = await r.json();
+          let txt = (((data.candidates || [])[0] || {}).content || {}).parts;
+          txt = (txt || []).map(p => p.text || '').join('').replace(/```json|```/g, '').trim();
+          const json = JSON.parse(txt);
+          goodVariant[ck] = vi;
+          const um = data.usageMetadata || {};   // shows up in Vercel -> Logs, so you can see what each request really costs
+          console.log('[gemini] model=' + (data.modelVersion || model) + ' thinking=' + JSON.stringify((variants[vi] && variants[vi].thinkingConfig) || 'model-default') +
+            ' in=' + um.promptTokenCount + ' thoughts=' + (um.thoughtsTokenCount || 0) + ' out=' + um.candidatesTokenCount + ' ms=' + (Date.now() - t0));
+          return { json };
+        } catch (e) { seen.add('overloaded'); break; /* timeout, network problem or bad JSON */ }
+        finally { clearTimeout(timer); }
+      }
     }
     await new Promise(r => setTimeout(r, 1200 * (round + 1)));
   }
