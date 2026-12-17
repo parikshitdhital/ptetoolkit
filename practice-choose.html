@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Essay Practice</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.pc{max-width:720px;margin:0 auto;padding:20px 18px 60px;font-family:Arial,sans-serif}
+.pc p.lead{color:#444;margin:4px 0 18px;font-size:15px}
+.pc-cards{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:640px){.pc-cards{grid-template-columns:1fr 1fr}}
+.pc-card{display:block;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px;text-decoration:none;color:#111;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.pc-card:hover{border-color:#1e2a78;box-shadow:0 4px 12px rgba(30,42,120,.15)}
+.pc-card .ic{font-size:30px}
+.pc-card h2{margin:8px 0 6px;font-size:19px;color:#1e2a78}
+.pc-card p{margin:0 0 12px;color:#444;font-size:14px;line-height:1.5}
+.pc-card .go{display:inline-block;background:#1e2a78;color:#fff;padding:8px 18px;border-radius:8px;font-weight:600;font-size:14px}
+.pc-links{margin-top:22px;font-size:14px}
+.pc-links a{margin-right:18px}
+</style>
+</head>
+<body>
+<header class="site-header"><div class="inner"><h1>Essay Practice</h1><a class="back-link" href="essay-guide.html">← Back to Essay Guide</a></div></header>
+<div class="pc">
+  <p class="lead">Choose how you want to practise today.</p>
+  <div class="pc-cards">
+    <a class="pc-card" href="segments.html">
+      <div class="ic">🧩</div>
+      <h2>Practice segments</h2>
+      <p>Work on one part at a time: topic phrase, introduction, main points and examples, or conclusion. Gentle feedback with better versions to learn from.</p>
+      <span class="go">Practice a segment</span>
+    </a>
+    <a class="pc-card" href="practice.html">
+      <div class="ic">✍️</div>
+      <h2>Practice full essay</h2>
+      <p>Write a complete timed essay in the real-test layout, then get an estimated score and detailed AI feedback.</p>
+      <span class="go">Write a full essay</span>
+    </a>
+  </div>
+  <p class="pc-links"><a href="history.html">My History</a><a href="essay-guide.html">Essay Guide</a></p>
+</div>
+</body>
+</html>

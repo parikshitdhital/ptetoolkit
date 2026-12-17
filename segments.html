@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Segment Practice</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.sg{max-width:760px;margin:0 auto;padding:16px 18px 70px;font-family:Arial,sans-serif;color:#111}
+.sg-user{display:flex;justify-content:flex-end;gap:14px;font-size:14px;margin-bottom:10px}
+#loginBox{max-width:340px;margin:50px auto;background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:24px}
+#loginBox input{width:100%;padding:10px;margin-bottom:10px;border:1px solid #ccc;border-radius:6px;font-size:15px;box-sizing:border-box}
+#loginBox button{width:100%;background:#1e2a78;color:#fff;border:0;border-radius:6px;padding:11px;font-size:15px;cursor:pointer}
+#app,#view-drill,#view-type{display:none}
+.sg h2{font-size:19px;color:#1e2a78;margin:18px 0 8px}
+.cards{display:grid;grid-template-columns:1fr;gap:12px}
+@media(min-width:640px){.cards{grid-template-columns:1fr 1fr}}
+.dcard{text-align:left;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px;cursor:pointer;font:inherit;color:inherit;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.dcard:hover{border-color:#1e2a78}
+.dcard .ic{font-size:26px}.dcard b{display:block;margin:4px 0;font-size:16px;color:#1e2a78}
+.dcard span.d{display:block;font-size:13px;color:#444;line-height:1.45}
+.dcard span.sgtag{display:inline-block;margin-top:8px;font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;background:#eef2ff;color:#1e2a78}
+.dcard span.sgtag.free{background:#ecfdf5;color:#047857}
+.how{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.55;margin:10px 0}
+.how details{margin-top:8px}.how summary{cursor:pointer;color:#1e2a78;font-weight:600}
+.how ul{margin:6px 0 0 18px;padding:0}
+.q{background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:10px 0}
+.q select{padding:8px;border-radius:6px;border:1px solid #ccc;font-size:14px;max-width:100%}
+.q p{margin:8px 0 0;font-size:15px;line-height:1.5;white-space:pre-wrap}
+.fld{margin:12px 0}
+.fld label{display:block;font-size:13px;font-weight:700;color:#334155;margin-bottom:4px}
+.fld textarea,.fld input{width:100%;box-sizing:border-box;border:1px solid #c9c9c9;border-radius:8px;padding:10px;font:16px Arial,sans-serif;background:#fffbf0;resize:vertical}
+.fld .wc{font-size:12px;color:#6b7280;text-align:right}.fld .wc.over{color:#b91c1c}
+.btn{background:#1e2a78;color:#fff;border:0;border-radius:8px;padding:12px 24px;font-size:15px;cursor:pointer}
+.btn.sec{background:#fff;color:#1e2a78;border:1.5px solid #1e2a78}
+.btn[disabled]{opacity:.6;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.err{color:#b91c1c;font-size:14px;margin-top:8px}
+.rec{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin:8px 0;cursor:pointer;font-size:14px}
+.rec small{color:#6b7280}.rec .t{flex:1}
+.back{background:none;border:0;color:#1e2a78;cursor:pointer;font-size:14px;padding:0;margin:4px 0 6px}
+.opt{display:block;width:100%;text-align:left;margin:8px 0;padding:12px 14px;border:1.5px solid #cbd5e1;background:#fff;border-radius:10px;font-size:15px;cursor:pointer}
+.opt:hover:not([disabled]){border-color:#1e2a78}.opt.good{border-color:#16a34a;background:#f0fdf4}.opt.pick{border-color:#1e2a78;background:#eef2ff}
+mark{background:#fde68a;padding:0 2px;border-radius:3px}
+.box{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px;margin:10px 0;font-size:14px;line-height:1.55}
+</style>
+</head>
+<body>
+<header class="site-header"><div class="inner"><h1>Segment Practice</h1><a class="back-link" href="practice-choose.html">← Back to Practice</a></div></header>
+<div class="sg">
+
+  <div id="loginBox">
+    <h3 style="margin-top:0">Log in to practise</h3>
+    <input id="lu" placeholder="Username" autocapitalize="off" autocomplete="username">
+    <input id="lp" type="password" placeholder="Password" autocomplete="current-password">
+    <button id="lbtn">Log in</button>
+    <p id="lmsg" style="color:#b91c1c;font-size:14px;min-height:18px"></p>
+  </div>
+
+  <div id="app">
+    <div class="sg-user"><span>Hi, <b id="who"></b></span><a href="history.html">My History</a><a href="#" id="logout">Log out</a></div>
+
+    <div id="view-menu">
+      <p style="color:#444;margin:0 0 6px">Pick a part of the essay to practise. Each one uses the same questions as the full essay practice.</p>
+      <div class="cards" id="cards"></div>
+      <h2 id="recent-h">My recent segment practice</h2>
+      <div id="recent"><p style="color:#6b7280;font-size:14px">Loading...</p></div>
+    </div>
+
+    <div id="view-drill">
+      <button class="back" id="back1">← All segments</button>
+      <h2 id="dtitle" style="margin-top:4px"></h2>
+      <div class="how" id="dhow"></div>
+      <div class="q"><label for="qsel" style="font-size:13px;font-weight:700;color:#334155">Question: </label><select id="qsel"></select><p id="qtext"></p></div>
+      <div id="dfields"></div>
+      <div class="row"><button class="btn" id="dcheck">Check my answer</button></div>
+      <div class="err" id="derr"></div>
+      <div id="dres"></div>
+    </div>
+
+    <div id="view-type">
+      <button class="back" id="back2">← All segments</button>
+      <h2 style="margin-top:4px">🔍 Spot the essay type</h2>
+      <div class="how">Read the question and choose its essay type. Look at the <b>instruction words</b>, not just the topic. This drill is marked instantly, with no AI, so you can practise as much as you like.</div>
+      <div id="tscore" style="font-size:13px;color:#6b7280;margin-bottom:6px"></div>
+      <div class="q"><p id="tq"></p></div>
+      <div id="topts"></div>
+      <div id="tfb"></div>
+      <div class="row"><button class="btn" id="tnext" style="display:none">Next question</button></div>
+    </div>
+  </div>
+</div>
+
+<script src="fbview.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
+  del: k => { try { localStorage.removeItem(k); } catch (e) {} }
+};
+const SAMPLE = "Many people find that work leaves little time for people's personal life. How widespread do you think it is? How can we solve the problems caused by the shortage of time?";
+let token = null, questions = [], qi = 0, drill = null, started = false;
+const auth = () => ({ Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' });
+const wc = s => (String(s).trim().match(/\S+/g) || []).length;
+
+/* ---------- the segments ---------- */
+const SWAPS = {
+  'Opinion': ['I firmly believe that...', 'In my view,...', 'I am of the opinion that...'],
+  'Advantages & Disadvantages': ['This essay will discuss the advantages and disadvantages of...', 'This essay will examine both the benefits and drawbacks of...', 'This essay will explore the positive and negative aspects of...'],
+  'Problem & Solution': ['This essay will examine how widespread this issue is and suggest possible solutions regarding...', 'This essay will explore the extent of this issue and propose potential solutions to...'],
+  'Responsibility': ['This essay will argue that [government / companies / individuals] bear the primary responsibility for...', 'This essay will contend that the main responsibility for this issue lies with [government / companies / individuals]...']
+};
+const swapHtml = () => '<details><summary>Swap lines by essay type</summary><ul>' + Object.keys(SWAPS).map(t => '<li><b>' + t + ':</b> ' + SWAPS[t].map(escHtml).join(' &nbsp;/&nbsp; ') + '</li>').join('') + '</ul></details>';
+const DR = {
+  topic: { icon: '🏷️', title: 'Topic phrase', blurb: 'Turn the question into a short, broad noun phrase for your opening sentence.', ai: true,
+    how: 'Strip the question down to its core subject, ignore instruction words (discuss, agree, how widespread), and keep it <b>broad</b>. It must fit:<br><i>"___ has become a subject of growing debate in recent times."</i><br>Examples from the guide: <i>medical technology and life expectancy</i>; <i>public transport versus road expansion in growing cities</i>.',
+    fields: [{ k: 'answer', label: 'Your topic phrase', rows: 1, max: 14, ph: 'e.g. medical technology and life expectancy' }] },
+  intro: { icon: '📝', title: 'Introduction', blurb: 'Write the three-sentence introduction using the master template.', ai: true,
+    how: 'Three sentences:<br>1. <i>[TOPIC] has become a subject of growing debate in recent times.</i><br>2. <i>While it presents both opportunities and challenges, [swap line + topic].</i><br>3. <i>This essay will elaborate on this position with relevant reasoning and examples.</i>' + '<br>', 
+    fields: [{ k: 'answer', label: 'Your introduction', rows: 5, max: 120, ph: 'Write your three sentences here' }], swaps: true },
+  points: { icon: '💡', title: 'Main points & examples', blurb: 'Plan both body paragraphs: a main point and a real example for each.', ai: true,
+    how: 'Short notes are fine. <b>Body 1</b>: your first reason / advantage / how widespread / responsible party. <b>Body 2</b>: your second reason / disadvantage / solution / secondary party. The two examples must be <b>genuinely different</b> real situations, places or consequences.',
+    fields: [
+      { k: 'p1', label: 'Body 1: main point', rows: 2, max: 45, ph: 'To begin with, ...' },
+      { k: 'e1', label: 'Body 1: example', rows: 2, max: 45, ph: 'For instance, ...' },
+      { k: 'p2', label: 'Body 2: main point', rows: 2, max: 45, ph: 'Furthermore, ...' },
+      { k: 'e2', label: 'Body 2: example', rows: 2, max: 45, ph: 'To illustrate, ...' }] },
+  conclusion: { icon: '🏁', title: 'Conclusion', blurb: 'Restate your position, sum up both points, and finish with a forward-looking thought.', ai: true,
+    how: 'Three jobs: restate your position in <b>new words</b>, summarise both points in one sentence, and close with a recommendation, prediction or call to action. No new ideas.<br><i>In conclusion, ... The discussion above highlights that ... Therefore, ...</i><br>First tell me your position and two main points, so the coach can check your conclusion against them.',
+    fields: [
+      { k: 'stance', label: 'Your position (one line)', rows: 1, max: 40, ph: 'e.g. Medical technology is mostly a blessing.' },
+      { k: 'point1', label: 'Body 1: main point', rows: 1, max: 40, ph: 'Your first main point' },
+      { k: 'point2', label: 'Body 2: main point', rows: 1, max: 40, ph: 'Your second main point' },
+      { k: 'answer', label: 'Your conclusion', rows: 4, max: 150, ph: 'Write your conclusion here' }] },
+  type: { icon: '🔍', title: 'Spot the essay type', blurb: 'Read a question and pick its essay type from the instruction words.', ai: false }
+};
+
+/* ---------- login ---------- */
+function showLogin(msg) { $('app').style.display = 'none'; $('loginBox').style.display = 'block'; $('lmsg').textContent = msg || ''; }
+function showApp(name) { $('loginBox').style.display = 'none'; $('app').style.display = 'block'; $('who').textContent = name || ''; if (!started) { started = true; init(); } }
+async function doLogin() {
+  $('lmsg').textContent = '';
+  try {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: $('lu').value, password: $('lp').value }) });
+    const d = await r.json();
+    if (!r.ok) return ($('lmsg').textContent = d.error || 'Login failed');
+    token = d.token; store.set('ptk_token', d.token); store.set('ptk_name', d.name); showApp(d.name);
+  } catch (e) { $('lmsg').textContent = 'Could not reach the server.'; }
+}
+async function boot() {
+  token = store.get('ptk_token');
+  if (!token) return showLogin();
+  try {
+    const r = await fetch('/api/login', { headers: { Authorization: 'Bearer ' + token } });
+    if (!r.ok) throw 0;
+    showApp((await r.json()).name);
+  } catch (e) { store.del('ptk_token'); showLogin('Please log in again.'); }
+}
+$('lbtn').onclick = doLogin;
+$('lp').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+$('logout').onclick = e => { e.preventDefault(); store.del('ptk_token'); location.reload(); };
+
+/* ---------- menu ---------- */
+function buildMenu() {
+  $('cards').innerHTML = '';
+  Object.keys(DR).forEach(k => {
+    const D = DR[k], b = document.createElement('button'); b.className = "dcard";
+    b.innerHTML = '<span class="ic">' + D.icon + '</span><b>' + D.title + '</b><span class="d">' + D.blurb + '</span><span class="sgtag' + (D.ai ? '' : ' free') + '">' + (D.ai ? 'AI feedback' : 'Instant, no AI') + '</span>';
+    b.onclick = () => { location.hash = k; };
+    $('cards').append(b);
+  });
+}
+function route() {
+  const h = location.hash.replace('#', '');
+  $('view-menu').style.display = $('view-drill').style.display = $('view-type').style.display = 'none';
+  if (!started) return;
+  if (h === 'type') { $('view-type').style.display = 'block'; startType(); }
+  else if (DR[h] && DR[h].ai) { $('view-drill').style.display = 'block'; openDrill(h); }
+  else { $('view-menu').style.display = 'block'; loadRecent(); if (h === 'history') $('recent-h').scrollIntoView(); }
+}
+window.addEventListener('hashchange', route);
+$('back1').onclick = $('back2').onclick = () => { location.hash = ''; };
+
+/* ---------- AI drills ---------- */
+function showQuestion() { $('qtext').textContent = questions[qi].text; }
+async function openDrill(k) {
+  drill = k; const D = DR[k];
+  $('dtitle').textContent = D.icon + ' ' + D.title; $('dhow').innerHTML = D.how + (D.swaps ? swapHtml() : '');
+  $('qsel').innerHTML = ''; questions.forEach((q, i) => { const o = document.createElement('option'); o.value = i; o.textContent = 'Question ' + (i + 1); $('qsel').append(o); });
+  $('qsel').value = qi; $('qsel').onchange = () => { qi = +$('qsel').value; resetFields(); };
+  resetFields();
+}
+async function resetFields() {
+  const D = DR[drill]; showQuestion(); $('derr').textContent = ''; $('dres').innerHTML = ''; $('dcheck').disabled = false; $('dcheck').textContent = 'Check my answer';
+  $('dfields').innerHTML = '';
+  D.fields.forEach(f => {
+    const w = document.createElement('div'); w.className = 'fld';
+    w.innerHTML = '<label for="f_' + f.k + '">' + f.label + '</label>' + (f.rows > 1 ? '<textarea rows="' + f.rows + '"' : '<input') + ' id="f_' + f.k + '" placeholder="' + escHtml(f.ph || '') + '" autocapitalize="sentences"' + (f.rows > 1 ? '></textarea>' : '>') + '<div class="wc" id="wc_' + f.k + '"></div>';
+    $('dfields').append(w);
+    const el = $('f_' + f.k), upd = () => { const n = wc(el.value); $('wc_' + f.k).textContent = n + ' / ' + f.max + ' words'; $('wc_' + f.k).className = 'wc' + (n > f.max ? ' over' : ''); };
+    el.addEventListener('input', upd); upd();
+  });
+  if (drill === 'conclusion') {   // reuse what the student already planned for this question
+    try {
+      const r = await fetch('/api/segment-feedback?latest=points&questionId=' + encodeURIComponent(questions[qi].id || ''), { headers: auth() });
+      const d = await r.json(); const a = d.attempt;
+      if (a && a.fields && !$('f_point1').value && !$('f_point2').value) { $('f_point1').value = a.fields.p1 || ''; $('f_point2').value = a.fields.p2 || ''; ['point1', 'point2'].forEach(k => $('f_' + k).dispatchEvent(new Event('input'))); }
+    } catch (e) {}
+  }
+}
+$('dcheck').onclick = async () => {
+  const D = DR[drill], fields = {}; $('derr').textContent = '';
+  for (const f of D.fields) {
+    const v = $('f_' + f.k).value.trim();
+    if (!v) return ($('derr').textContent = 'Please fill in "' + f.label + '".');
+    if (wc(v) > f.max) return ($('derr').textContent = '"' + f.label + '" is a little long for this practice (about ' + f.max + ' words at most).');
+    fields[f.k] = v;
+  }
+  const btn = $('dcheck'); btn.disabled = true; btn.textContent = 'Checking... (can take up to a minute)'; $('dres').innerHTML = '';
+  try {
+    const r = await fetch('/api/segment-feedback', { method: 'POST', headers: auth(), body: JSON.stringify({ drill, questionId: questions[qi].id || '', question: questions[qi].text, fields }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) { showLogin('Please log in again.'); return; }
+    if (r.ok) {
+      $('dres').innerHTML = renderSegment({ drill, fields, feedback: d.feedback }) +
+        '<div class="row"><button class="btn sec" id="again">Try again</button><button class="btn" id="another">Another question</button></div>';
+      $('again').onclick = () => { $('dfields').scrollIntoView({ behavior: 'smooth' }); };
+      $('another').onclick = () => { qi = (qi + 1) % questions.length; $('qsel').value = qi; resetFields(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+      $('dres').scrollIntoView({ behavior: 'smooth' });
+    } else {
+      $('dres').innerHTML = d.cause ? aiErrorHtml(d, 'answer', '"My recent segment practice" on the Segments page') : '<p class="err"><b>' + escHtml(d.error || 'Something went wrong. Please try again.') + '</b></p>';
+    }
+  } catch (e) { $('dres').innerHTML = '<p class="err"><b>Could not reach the server. Your answer is still on this page.</b></p>'; }
+  btn.disabled = false; btn.textContent = 'Check my answer';
+};
+
+/* ---------- recent practice ---------- */
+const fmt = iso => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+async function loadRecent() {
+  const box = $('recent');
+  try {
+    const r = await fetch('/api/segment-feedback', { headers: auth() }); const d = await r.json();
+    if (!r.ok) throw 0;
+    const items = d.items || [];
+    if (!items.length) { box.innerHTML = '<p style="color:#6b7280;font-size:14px">Nothing yet. Choose a segment above to start.</p>'; return; }
+    box.innerHTML = '';
+    items.slice(0, 25).forEach(a => {
+      const row = document.createElement('div'); row.className = 'rec';
+      row.innerHTML = '<div class="t"><b>' + escHtml(a.label) + '</b> ' + (a.status === 'pending' ? '⏳ waiting for feedback' : (a.praised ? '✓ well done' : '')) + '<br><small>' + fmt(a.date) + ' · ' + escHtml(a.question) + '</small></div>';
+      const det = document.createElement('div'); det.style.cssText = 'width:100%;cursor:default'; row.style.flexWrap = 'wrap'; row.append(det);
+      row.onclick = e => { if (e.target.closest('button,.fb')) return; openRecord(a, det); };
+      box.append(row);
+    });
+  } catch (e) { box.innerHTML = '<p style="color:#6b7280;font-size:14px">Could not load your recent practice.</p>'; }
+}
+async function openRecord(a, det) {
+  if (det.innerHTML) { det.innerHTML = ''; return; }
+  det.innerHTML = '<p>Loading...</p>';
+  const r = await fetch('/api/segment-feedback?id=' + encodeURIComponent(a.id), { headers: auth() }); const d = await r.json();
+  if (!r.ok) { det.innerHTML = '<p>' + escHtml(d.error || 'Error') + '</p>'; return; }
+  const t = d.attempt;
+  det.innerHTML = '<p style="margin:8px 0"><b>Question:</b> ' + escHtml(t.question) + '</p>';
+  const del = document.createElement('button'); del.className = 'btn sec'; del.style.cssText = 'padding:6px 14px;font-size:13px;margin:8px 0'; del.textContent = 'Delete this';
+  del.onclick = async () => { if (!confirm('Delete this practice for good?')) return; const x = await fetch('/api/segment-feedback?id=' + encodeURIComponent(a.id), { method: 'DELETE', headers: auth() }); if (x.ok) loadRecent(); else alert('Could not delete. Please try again.'); };
+  if (t.status === 'pending') {
+    const pm = document.createElement('div'); pm.innerHTML = aiErrorHtml({ cause: t.reason, retryAt: t.retryAt, saved: true }, 'answer', 'this list');
+    const g = document.createElement('button'); g.className = 'btn'; g.style.cssText = 'padding:8px 16px;font-size:14px;margin:6px 8px 6px 0'; g.textContent = 'Get feedback now';
+    g.onclick = async () => {
+      g.disabled = true; g.textContent = 'Checking... (up to a minute)';
+      const x = await fetch('/api/segment-feedback', { method: 'POST', headers: auth(), body: JSON.stringify({ attemptId: a.id }) });
+      const f = await x.json().catch(() => ({}));
+      if (x.ok) { loadRecent(); return; }
+      g.disabled = false; g.textContent = 'Get feedback now';
+      pm.innerHTML = f.cause ? aiErrorHtml(f, 'answer', 'this list') : '<p class="err"><b>' + escHtml(f.error || 'Something went wrong. Please try again.') + '</b></p>';
+    };
+    det.append(pm, g, del);
+  } else { det.insertAdjacentHTML('beforeend', renderSegment({ drill: t.drill, fields: t.fields, feedback: t.feedback })); det.append(del); }
+}
+
+/* ---------- Spot the essay type (no AI) ---------- */
+const TYPES = {
+  opinion: { name: 'Opinion', swap: 'Opinion', rx: /\b(agree|disagree|curse|blessing|to what extent)\b/i, hl: /\b(agree|disagree|curse|blessing|to what extent)\b/gi },
+  ad: { name: 'Advantages & Disadvantages', swap: 'Advantages & Disadvantages', rx: /\badvantages?\b[\s\S]*\bdisadvantages?\b|\b(problems?|disadvantages?|drawbacks?)\b[\s\S]*\b(benefits?|advantages?)\b|\b(benefits?|advantages?)\b[\s\S]*\b(problems?|drawbacks?)\b/i, hl: /\b(advantages?|disadvantages?|benefits?|drawbacks?|problems?)\b/gi },
+  ps: { name: 'Problem & Solution', swap: 'Problem & Solution', rx: /\bhow widespread\b|\bhow (can|could|should) (we|governments?|people|this|these|it)\b[^?.]*\b(solve|solved|tackle|tackled|address|addressed|deal)\b|\bsolutions?\b/i, hl: /\b(how widespread|solve[d]?|solutions?|tackle[d]?)\b/gi },
+  resp: { name: 'Responsibility', swap: 'Responsibility', rx: /\bwho (is|are|should be|should take|should) (primarily )?(responsible|to blame)\b|\bwhose responsibility\b|\bwho should (take|bear)\b[^?.]*\bresponsibility\b/i, hl: /\b(who is responsible|who are responsible|whose responsibility|responsible|responsibility|to blame)\b/gi }
+};
+let tpool = [], tpos = 0, tok = 0, ttot = 0, tcur = null, tanswered = false;
+function detectType(q) { const hits = Object.keys(TYPES).filter(k => TYPES[k].rx.test(q)); return hits.length === 1 ? hits[0] : null; }
+function startType() {
+  tpool = questions.filter(q => q.id !== 'sample').map(q => ({ q, t: detectType(q.text) })).filter(x => x.t);
+  for (let i = tpool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [tpool[i], tpool[j]] = [tpool[j], tpool[i]]; }
+  tpos = 0; tok = 0; ttot = 0; nextType();
+}
+function nextType() {
+  $('tfb').innerHTML = ''; $('tnext').style.display = 'none'; tanswered = false;
+  if (!tpool.length) { $('tq').textContent = 'There are no suitable questions for this drill yet.'; $('topts').innerHTML = ''; $('tscore').textContent = ''; return; }
+  tcur = tpool[tpos % tpool.length]; tpos++;
+  $('tq').textContent = tcur.q.text; $('tscore').textContent = ttot ? 'Correct so far: ' + tok + ' of ' + ttot : 'Choose the essay type.';
+  $('topts').innerHTML = '';
+  Object.keys(TYPES).forEach(k => { const b = document.createElement('button'); b.className = 'opt'; b.textContent = TYPES[k].name; b.onclick = () => answerType(k, b); $('topts').append(b); });
+}
+function answerType(k, btn) {
+  if (tanswered) return; tanswered = true; ttot++;
+  const right = tcur.t, ok = k === right; if (ok) tok++;
+  [...$('topts').children].forEach((b, i) => { b.disabled = true; if (Object.keys(TYPES)[i] === right) b.classList.add('good'); else if (b === btn) b.classList.add('pick'); });
+  $('tq').innerHTML = escHtml(tcur.q.text).replace(TYPES[right].hl, '<mark>$&</mark>');
+  const swaps = SWAPS[TYPES[right].swap].map(escHtml).join('<br>');
+  $('tfb').innerHTML = '<div class="box">' + (ok ? '<b style="color:#15803d">Correct.</b> ' : '<b>This one is ' + TYPES[right].name + '.</b> ') +
+    'The highlighted words point to <b>' + TYPES[right].name + '</b>. Always check the exact instruction words, not just the topic.<br><br><b>Swap lines for this type:</b><br>' + swaps + '</div>';
+  $('tscore').textContent = 'Correct so far: ' + tok + ' of ' + ttot; $('tnext').style.display = 'inline-block';
+}
+$('tnext').onclick = nextType;
+
+/* ---------- start ---------- */
+function init() {
+  buildMenu();
+  fetch('/api/questions').then(r => r.json()).then(d => { questions = d.questions || []; }).catch(() => {}).then(() => {
+    if (!questions.length) questions = [{ id: 'sample', text: SAMPLE }];
+    route();
+  });
+}
+boot();
+</script>
+</body>
+</html>
