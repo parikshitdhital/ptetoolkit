@@ -258,8 +258,28 @@ async function showHist(s) {
     };
     box.append(row);
   });
+  await showSegments(s, box);
   await showProgress(s, box);
   box.scrollIntoView({ behavior: 'smooth' });
+}
+async function showSegments(s, box) {   // segment practice (topic phrase, introduction, main points, conclusion)
+  const r = await fetch('/api/segment-feedback?username=' + encodeURIComponent(s.username), { headers: hdr() });
+  const d = await r.json().catch(() => ({})); const items = (r.ok && d.items) || [];
+  const h = document.createElement('h2'); h.style.marginTop = '22px'; h.textContent = 'Segment practice (' + items.length + ')'; box.append(h);
+  if (!items.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'None yet.'; box.append(p); return; }
+  items.forEach(a => {
+    const row = document.createElement('div'); row.className = 'q'; row.style.cssText = 'cursor:pointer;flex-wrap:wrap;margin-top:10px';
+    row.innerHTML = '<div><b>' + escHtml(a.label) + '</b> ' + (a.status === 'pending' ? '⏳ waiting for AI feedback' : (a.praised ? '✓ praised' : '')) + ' &nbsp; <small>' + fmt(a.date) + '</small><br>' + escHtml(a.question) + '</div>';
+    const det = document.createElement('div'); det.style.cssText = 'width:100%;cursor:default'; row.append(det);
+    row.onclick = async e => {
+      if (e.target.closest('button,.fb')) return;
+      if (det.innerHTML) { det.innerHTML = ''; return; }
+      const x = await (await fetch('/api/segment-feedback?username=' + encodeURIComponent(s.username) + '&id=' + a.id, { headers: hdr() })).json();
+      const t = x.attempt; if (!t) return;
+      det.innerHTML = t.status === 'pending' ? aiErrorHtml({ cause: t.reason, retryAt: t.retryAt, saved: true }, 'answer', 'the student\'s segment practice') : renderSegment({ drill: t.drill, fields: t.fields, feedback: t.feedback });
+    };
+    box.append(row);
+  });
 }
 $('screate').onclick = async () => {
   const u = $('su').value.trim().toLowerCase(), pw = $('sp').value;
