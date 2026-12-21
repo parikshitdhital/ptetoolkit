@@ -6,55 +6,65 @@
 <title>PTE – Summarize Written Text</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  /* page-specific styles, layered on top of the shared site stylesheet */
-  main { max-width: 900px; }
-
-  .nav-row { display:flex; gap:8px; align-items:center; margin-bottom:18px; flex-wrap:wrap; }
-
-  .btn2 { padding:7px 16px; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600; border:1.5px solid #d1d5db; background:#fff; color:#374151; }
-  .btn2.active { background:#1e2a78; color:#fff; border-color:#1e2a78; }
-  .btn2:hover:not(.active) { background:#f3f4f6; }
-
-  .method-box { background:#f0f2ff; border:1px solid #c7d2fe; border-radius:10px; padding:14px 16px; font-size:12.5px; line-height:1.7; color:#333; margin-bottom:18px; }
-  .method-box b { color:#1e2a78; }
-
-  #passage-box { background:#fff; border:2px solid #e5e7eb; border-radius:12px; padding:18px 20px; font-size:14px; line-height:1.9; color:#1a1a2e; margin-bottom:14px; min-height:120px; }
-
+  main { max-width: 1060px; padding-bottom: 60px; }
   .passage-controls { display:flex; gap:10px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
-
   select.psel { padding:7px 10px; border:1.5px solid #d1d5db; border-radius:8px; font-size:13px; background:#fff; }
-
-  #answer-box { width:100%; min-height:120px; padding:14px; font-size:14px; line-height:1.8; border:2px solid #ccc; border-radius:10px; resize:vertical; font-family:system-ui,sans-serif; box-sizing:border-box; }
-
-  .count-row { display:flex; align-items:center; gap:12px; margin-top:10px; flex-wrap:wrap; }
-
-  .count-badge { font-size:13px; font-weight:700; padding:5px 14px; border-radius:20px; }
-  .count-badge.ideal { background:#dcfce7; color:#166534; }
-  .count-badge.ok { background:#fef3c7; color:#92400e; }
-  .count-badge.bad { background:#fee2e2; color:#991b1b; }
-
-  .count-label { font-size:12px; color:#6b7280; }
-
-  .btn-row { display:flex; gap:10px; margin-top:14px; align-items:center; }
-
-  .btn-primary { background:#1e2a78; color:#fff; border:none; padding:8px 20px; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600; }
-  .btn-primary:hover { background:#16205e; }
   .btn-secondary { background:#fff; border:1.5px solid #d1d5db; padding:8px 20px; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600; color:#374151; }
   .btn-secondary:hover { background:#f3f4f6; }
-
-  #save-msg { font-size:13px; color:#16a34a; font-weight:600; }
-
-  /* teacher panel */
-  .teacher-panel { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:20px; margin-top:20px; }
-  .teacher-panel h3 { font-size:14px; margin-bottom:10px; color:#1a1a2e; }
-  .passage-list-item { display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px solid #eee; }
-  .passage-list-item p { flex:1; font-size:12.5px; color:#444; line-height:1.6; }
-  .del-btn { background:none; border:none; color:#dc2626; cursor:pointer; font-size:16px; padding:2px 6px; }
-  textarea.padd { width:100%; min-height:100px; padding:10px; border:1px solid #ccc; border-radius:8px; font-size:13px; font-family:system-ui,sans-serif; box-sizing:border-box; }
-  input.padd-title { width:100%; padding:8px 10px; border:1px solid #ccc; border-radius:8px; font-size:13px; margin-bottom:6px; box-sizing:border-box; }
-
+  .btn-primary { background:#1e2a78; color:#fff; border:none; padding:8px 20px; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600; }
   .saved-entry { background:#f9f9f9; border:1px solid #ddd; border-radius:8px; padding:10px 12px; margin-bottom:8px; font-size:13px; line-height:1.7; }
   .saved-meta { font-size:11px; color:#888; margin-bottom:4px; }
+
+  /* ── the real-test look (Pearson Summarize Written Text screen) ── */
+  .pt-page { background:#e9eaf4; padding:22px 14px; border-radius:6px; }
+  .pt-card { position:relative; background:#fff; max-width:1000px; margin:0 auto; padding:34px 38px 30px; box-shadow:0 1px 4px rgba(0,0,0,.12); font-family:Arial,Helvetica,sans-serif; }
+  .pt-instr { margin:0 0 14px; font-size:16px; line-height:1.65; font-weight:700; font-style:italic; letter-spacing:.07em; color:#222; }
+  .pt-passage p { margin:0 0 15px; font-size:16.5px; line-height:1.62; letter-spacing:.045em; color:#5a5a5a; }
+  .pt-passage mark.hl { background:#ffe27a; color:inherit; padding:0; }
+  .pt-toolbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px 24px; background:#e6e6e6; min-height:50px; padding:0 12px; margin-top:22px; }
+  .pt-tools { display:flex; flex-wrap:wrap; }
+  .pt-tools button { background:none; border:0; font:16px Arial,Helvetica,sans-serif; color:#555; padding:14px 14px; cursor:pointer; }
+  .pt-tools button:hover:not(:disabled) { color:#111; }
+  .pt-tools button:disabled { color:#aaa; cursor:default; }
+  .pt-meta { display:flex; gap:28px; font-size:16px; color:#555; letter-spacing:.03em; padding:0 6px; flex-wrap:wrap; }
+  .pt-meta .red { color:#d4202a; }
+  .pt-box { display:block; width:100%; box-sizing:border-box; height:122px; border:1.5px solid #3a9bd9; border-radius:0; padding:18px 20px; font:16px/1.6 Arial,Helvetica,sans-serif; color:#333; resize:none; outline:none; background:#fff; overflow:auto; }
+  .pt-box:focus { border-color:#1d82c4; box-shadow:0 0 0 1px #1d82c4 inset; }
+  .pt-box.done { height:auto; min-height:122px; line-height:2.5; white-space:pre-wrap; word-wrap:break-word; background:#fbfbfb; }
+  .pt-foot { display:flex; justify-content:flex-end; align-items:center; gap:16px; margin-top:26px; }
+  #fmsg { color:#b91c1c; font-size:14px; }
+  .pt-finish { background:#0b6db7; color:#fff; border:0; border-radius:2px; padding:16px 26px; font:700 16px Arial,Helvetica,sans-serif; cursor:pointer; }
+  .pt-finish:hover:not(:disabled) { background:#095a99; }
+  .pt-finish:disabled { opacity:.6; cursor:default; }
+  .pt-finish .tri { font-size:12px; margin-left:4px; }
+  .mk2 { display:inline-block; text-align:center; vertical-align:baseline; line-height:1.2; white-space:normal; }
+  .mk2 .mf2 { display:block; font-size:11.5px; font-weight:700; color:#1d4ed8; }
+  .mk2 .mf2.del { font-style:italic; font-weight:600; opacity:.8; }
+  .mk2 .mw2 { display:block; color:#dc2626; text-decoration:line-through; text-decoration-thickness:2px; line-height:1.3; }
+  #hl-bubble { display:none; position:fixed; z-index:60; background:#1e2a78; color:#fff; border:0; border-radius:6px; padding:8px 14px; font:600 14px Arial,sans-serif; box-shadow:0 3px 10px rgba(0,0,0,.3); }
+  .act-row { display:flex; gap:10px; margin:14px 0 4px; flex-wrap:wrap; }
+
+  /* ── slide-up page with the template chunks ── */
+  #ov-layer { position:fixed; inset:0; z-index:2147483500; pointer-events:none; }
+  #ov-back { position:absolute; inset:0; background:rgba(15,23,42,.38); opacity:0; pointer-events:none; transition:opacity .35s ease; }
+  #ov-layer.open #ov-back { opacity:1; pointer-events:auto; }
+  #ov-sheet { position:absolute; left:50%; bottom:0; width:min(1000px,100%); height:70vh; background:#fff; border-radius:14px 14px 0 0; box-shadow:0 -6px 26px rgba(0,0,0,.25); transform:translate(-50%,100%); transition:transform .4s cubic-bezier(.22,.8,.25,1); pointer-events:auto; display:flex; flex-direction:column; }
+  #ov-layer.open #ov-sheet { transform:translate(-50%,0); }
+  #ov-tab { position:absolute; top:-32px; left:50%; transform:translateX(-50%); width:72px; height:32px; background:#fff; border:1px solid #cfd4dc; border-bottom:0; border-radius:12px 12px 0 0; cursor:pointer; padding:0; display:flex; align-items:center; justify-content:center; box-shadow:0 -3px 8px rgba(0,0,0,.08); }
+  #ov-tab svg { transition:transform .4s ease; }
+  #ov-layer.open #ov-tab svg { transform:rotate(180deg); }
+  .ov-body { overflow-y:auto; padding:22px 28px 30px; font-family:Arial,Helvetica,sans-serif; color:#333; }
+  .ov-body h2 { margin:0 0 4px; font-size:19px; color:#1e2a78; }
+  .ov-sub { margin:0 0 16px; font-size:14px; color:#555; }
+  .ovc { border:1px solid #e2e8f0; border-radius:10px; padding:12px 16px; margin:0 0 12px; background:#fafbff; }
+  .ovc-t { font-weight:700; color:#1e2a78; margin-bottom:6px; }
+  .ovc-x { margin:0 0 8px; font-size:15px; line-height:1.7; }
+  .slot { background:#dbeafe; color:#1d4ed8; border-radius:4px; padding:1px 6px; font-weight:600; white-space:nowrap; }
+  .ovc-ex { margin:0; font-size:14px; line-height:1.65; color:#444; }
+  .ovc-ex b { color:#15803d; }
+  .ov-sc { margin-top:20px; border-top:2px solid #e5e7eb; padding-top:14px; }
+  .ov-sc ol { margin:6px 0 0 20px; padding:0; font-size:14px; line-height:1.7; }
+  @media (max-width: 640px) { .pt-card { padding:18px 16px 22px; } .pt-instr { font-size:14px; letter-spacing:.04em; } .pt-passage p { font-size:15px; letter-spacing:.02em; } .pt-meta { font-size:14px; gap:16px; } .pt-tools button { padding:12px 9px; font-size:15px; } .ov-body { padding:18px 16px 26px; } }
 </style>
 </head>
 <body>
@@ -69,17 +79,10 @@
   </div>
 </header>
 
+
 <main>
 
   <div id="ptk-userbar"></div>
-  <div class="method-box">
-    <b>The Method:</b>
-    1) Pick one full, independent sentence from the passage and write it exactly as it is.
-    2) Replace its ending full stop with a comma.
-    3) Add a joining word (and / but / while / whereas).
-    4) Add another sentence from the passage, with its first letter lowercased.
-    Repeat if needed until you're between 50–70 words. Capitalise the very first letter, end with one full stop, and never use a period anywhere in the middle.
-  </div>
 
   <div id="student-view">
 
@@ -89,22 +92,24 @@
       <button class="btn-secondary" onclick="shufflePassage()">🔀 Shuffle</button>
     </div>
 
-    <div id="passage-box"></div>
+    <div class="pt-page">
+      <div class="pt-card" id="pt-card">
+        <p class="pt-instr">Read the passage below and summarize it using one sentence. Type your response in the box at the bottom of the screen. You have 10 minutes to finish this task. Your response will be judged on the quality of your writing and on how well your response presents the key points in the passage.</p>
+        <div class="pt-passage" id="passage"></div>
 
-    <label style="font-size:13px;font-weight:600;color:#374151;display:block;margin-bottom:6px">Your Summary (one sentence)</label>
-    <textarea id="answer-box" placeholder="Write your one-sentence summary here…" oninput="updateCount()"></textarea>
+        <div class="pt-toolbar">
+          <div class="pt-tools">
+            <button type="button" id="b-copy">Copy</button><button type="button" id="b-cut">Cut</button><button type="button" id="b-paste">Paste</button><button type="button" id="b-undo" disabled>Undo</button><button type="button" id="b-redo" disabled>Redo</button>
+          </div>
+          <div class="pt-meta"><span id="timer">Time Left 10:00</span><span id="wc">0 / 70 Word Limit</span></div>
+        </div>
+        <textarea id="ans" class="pt-box" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+        <div id="ans-view" class="pt-box done" style="display:none"></div>
 
-    <div class="count-row">
-      <span class="count-badge" id="count-badge">0 words</span>
-      <span class="count-label" id="count-label"></span>
+        <div class="pt-foot"><span id="fmsg"></span><button type="button" class="pt-finish" id="finish">Finish <span class="tri">&#9656;</span></button></div>
+      </div>
     </div>
 
-    <div class="btn-row">
-      <button class="btn-primary" onclick="saveResponse()">Save</button>
-      <button class="btn-primary" id="aibtn" style="background:#0b6bb5" onclick="checkAI()">Check with AI</button>
-      <button class="btn-secondary" onclick="clearAnswer()">Clear</button>
-      <span id="save-msg"></span>
-    </div>
     <div id="report"></div>
 
     <div id="saved-section" style="margin-top:28px">
@@ -117,7 +122,34 @@
 
   </div>
 
-  </main>
+</main>
+
+<button type="button" id="hl-bubble">Highlight</button>
+
+<!-- slide-up page: template chunks + Shortcut Mode -->
+<div id="ov-layer" aria-hidden="true">
+  <div id="ov-back"></div>
+  <div id="ov-sheet" role="dialog" aria-label="Template chunks">
+    <button type="button" id="ov-tab" aria-expanded="false" aria-label="Open template chunks">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 15l7-7 7 7" fill="none" stroke="#555" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="ov-body">
+      <h2>Template chunks</h2>
+      <p class="ov-sub">Read these for ideas, then drop your own highlighted words into the blanks to build one sentence of 60 to 70 words.</p>
+      <div id="ov-chunks"><p class="ov-sub">Loading...</p></div>
+      <div class="ov-sc">
+        <h2 style="font-size:17px">Shortcut Mode</h2>
+        <ol>
+          <li>Pick one full, independent sentence from the passage and write it exactly as it is.</li>
+          <li>Replace its ending full stop with a comma.</li>
+          <li>Add a joining word (and / but / while / whereas).</li>
+          <li>Add another sentence from the passage, with its first letter lowercased.</li>
+        </ol>
+        <p class="ov-sub" style="margin-top:8px">Repeat if needed until you are between 50 and 70 words. Capitalise the very first letter, end with one full stop, and never use a full stop in the middle.</p>
+      </div>
+    </div>
+  </div>
+</div>
 
 <footer class="site-footer">
   PTE Practice Toolkit — built for classroom use
@@ -129,9 +161,13 @@
 /* ── built-in starter passages (used only until the teacher adds passages in the Teacher Panel) ── */
 const DEFAULT_PASSAGES = [{"title":"Urban Green Spaces","text":"Urban green spaces, such as parks and community gardens, play an increasingly important role in modern city planning. Research has consistently shown that access to green areas improves both the physical and mental health of city residents, reducing stress and encouraging physical activity. In addition to health benefits, green spaces help mitigate the urban heat island effect by providing shade and cooling the surrounding air through evapotranspiration. They also support biodiversity by offering habitats for birds, insects, and small mammals within otherwise heavily built environments. Despite these advantages, many rapidly growing cities struggle to allocate sufficient land for green spaces due to competing demands for housing and commercial development. Urban planners increasingly argue that integrating green infrastructure from the earliest stages of city design, rather than treating it as an afterthought, is essential for building healthier and more sustainable urban environments in the future."},{"title":"The Rise of Remote Work","text":"The shift toward remote work, accelerated by the global pandemic, has fundamentally changed how many organisations operate. Employees report greater flexibility and improved work-life balance, as commuting time is eliminated and schedules can often be adjusted to suit personal circumstances. However, remote work also presents challenges, including feelings of isolation, difficulty separating professional and personal life, and reduced spontaneous collaboration between colleagues. Employers have had to invest in new technologies and management practices to maintain productivity and team cohesion across distributed workforces. Some companies have adopted hybrid models, combining in-office and remote work, in an attempt to capture the benefits of both approaches. As this trend continues to evolve, businesses and employees alike are still learning how to balance flexibility with the human need for connection and structure in professional life."},{"title":"Ocean Plastic Pollution","text":"Plastic pollution in the world's oceans has become one of the most pressing environmental issues of the twenty-first century. Millions of tonnes of plastic waste enter marine ecosystems every year, much of it originating from land-based sources such as improperly managed waste and single-use packaging. Once in the ocean, plastic breaks down into smaller fragments known as microplastics, which are ingested by marine organisms and can eventually enter the human food chain through seafood consumption. This pollution not only threatens marine biodiversity but also damages fishing and tourism industries that depend on healthy coastal ecosystems. International efforts to address the crisis have included bans on single-use plastics, improved waste management infrastructure, and global agreements aimed at reducing plastic production. Nevertheless, experts agree that significant, coordinated action across governments, industries, and consumers will be necessary to meaningfully reverse the damage already done to ocean ecosystems."},{"title":"Artificial Intelligence in Healthcare","text":"Artificial intelligence is increasingly being integrated into healthcare systems around the world, offering the potential to improve diagnosis, treatment, and patient outcomes. Machine learning algorithms can analyse vast amounts of medical data, including imaging scans and patient records, often identifying patterns that may be missed by human clinicians. This technology has already shown promise in areas such as early cancer detection, where AI systems can flag suspicious anomalies for further review by specialists. However, the adoption of AI in healthcare also raises important ethical and practical concerns, including questions about data privacy, algorithmic bias, and the appropriate level of human oversight required. Many healthcare professionals emphasise that AI should be viewed as a tool to support, rather than replace, clinical judgement. As regulatory frameworks continue to develop, the successful integration of AI into healthcare will likely depend on building trust between patients, clinicians, and the technology itself."},{"title":"The Decline of Bee Populations","text":"Bee populations around the world have experienced significant declines over the past two decades, raising serious concerns among scientists and farmers alike. Bees play a critical role in pollinating a wide variety of crops, and their decline threatens both global food security and the stability of natural ecosystems. Several factors have been identified as contributing causes, including habitat loss due to agricultural expansion, exposure to pesticides, and the spread of parasites and diseases among bee colonies. Climate change has further compounded these pressures by altering flowering patterns and disrupting the timing of pollination cycles. In response, some governments have introduced restrictions on certain pesticides, while conservation groups have promoted the planting of pollinator-friendly gardens and wildflower habitats. Despite these efforts, experts caution that a coordinated, long-term strategy involving policy change, scientific research, and public awareness will be essential to reverse the ongoing decline in bee populations."}];
 
-let passages = DEFAULT_PASSAGES;
-let currentIdx = 0;
+const $ = id => document.getElementById(id);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const LIMIT = 70, SECONDS = 600;
+let passages = DEFAULT_PASSAGES, currentIdx = 0;
+let paras = [], H = [], RD = [];            // paragraphs of the passage; highlights (applied) and undone highlights (for Redo)
+let tEnd = 0, tTimer = null;                // countdown
+const coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 
 /* ── passages from the teacher's list (fallback: built-in) ── */
 async function loadPassages() {
@@ -141,64 +177,135 @@ async function loadPassages() {
     if (d.items && d.items.length) passages = d.items.map(i => ({ id: i.id, title: i.title || "Untitled Passage", text: i.text }));
   } catch (e) { /* keep built-ins */ }
 }
+function populateSelect() {
+  $("passage-select").innerHTML = passages.map((p, i) => `<option value="${i}">${i + 1}. ${esc(p.title)}</option>`).join("");
+  $("passage-select").value = currentIdx;
+}
+
+/* ── highlighting the passage ── */
+function mergeRanges(list) {
+  const a = list.map(x => ({ s: x.s, e: x.e })).sort((p, q) => p.s - q.s), out = [];
+  a.forEach(r => { const l = out[out.length - 1]; if (l && r.s <= l.e) l.e = Math.max(l.e, r.e); else out.push(r); });
+  return out;
+}
+function renderPassage() {
+  const merged = mergeRanges(H); let base = 0, html = "";
+  paras.forEach(p => {
+    let h = "", pos = 0;
+    merged.forEach(r => {
+      const s = Math.max(r.s, base) - base, e = Math.min(r.e, base + p.length) - base;
+      if (e > s && s >= pos) { h += esc(p.slice(pos, s)) + '<mark class="hl">' + esc(p.slice(s, e)) + "</mark>"; pos = e; }
+    });
+    html += `<p data-b="${base}">${h + esc(p.slice(pos))}</p>`;
+    base += p.length + 1;
+  });
+  $("passage").innerHTML = html;
+  $("b-undo").disabled = !H.length; $("b-redo").disabled = !RD.length;
+}
+function offsetIn(p, node, off) { const r = document.createRange(); r.selectNodeContents(p); r.setEnd(node, off); return r.toString().length; }
+function selRanges() {
+  const sel = window.getSelection(); if (!sel || !sel.rangeCount || sel.isCollapsed) return [];
+  const rg = sel.getRangeAt(0), out = [];
+  [...$("passage").children].forEach(p => {
+    if (!rg.intersectsNode(p)) return;
+    const base = +p.dataset.b, txt = p.textContent;
+    let s = p.contains(rg.startContainer) ? offsetIn(p, rg.startContainer, rg.startOffset) : 0;
+    let e = p.contains(rg.endContainer) ? offsetIn(p, rg.endContainer, rg.endOffset) : txt.length;
+    const piece = txt.slice(s, e);
+    s += piece.length - piece.trimStart().length; e -= piece.length - piece.trimEnd().length;
+    if (e - s >= 2) out.push({ s: base + s, e: base + e });
+  });
+  return out;
+}
+function addHighlights() {
+  const list = selRanges(); if (!list.length) return;
+  list.forEach(r => H.push(r)); RD = [];
+  renderPassage();
+  const sel = window.getSelection(); if (sel) sel.removeAllRanges();
+  $("hl-bubble").style.display = "none";
+}
+function undoHl() { if (H.length) { RD.push(H.pop()); renderPassage(); } }
+function redoHl() { if (RD.length) { H.push(RD.pop()); renderPassage(); } }
+$("b-undo").onclick = undoHl; $("b-redo").onclick = redoHl;
+// computer: drag with the left mouse button held; the highlight is made when the button is released
+document.addEventListener("mouseup", () => { if (!coarse) setTimeout(addHighlights, 0); });
+// touch screens: long-press and drag, then tap the small "Highlight" button that appears
+document.addEventListener("selectionchange", () => {
+  if (!coarse) return;
+  const b = $("hl-bubble"), sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !selRanges().length) { b.style.display = "none"; return; }
+  const r = sel.getRangeAt(0).getBoundingClientRect();
+  b.style.display = "block"; b.style.left = Math.max(8, Math.min(window.innerWidth - 100, r.left + r.width / 2 - 45)) + "px"; b.style.top = Math.max(8, r.top - 46) + "px";
+});
+$("hl-bubble").addEventListener("mousedown", e => e.preventDefault());
+$("hl-bubble").addEventListener("touchstart", e => e.preventDefault());   // keeps the text selected while tapping
+$("hl-bubble").addEventListener("touchend", e => { e.preventDefault(); addHighlights(); });
+$("hl-bubble").onclick = addHighlights;
 
 /* ── passage select / display ── */
-function populateSelect() {
-  const sel = document.getElementById("passage-select");
-  sel.innerHTML = passages.map((p, i) => `<option value="${i}">${i + 1}. ${esc(p.title)}</option>`).join("");
-  sel.value = currentIdx;
-}
 function loadPassage(idx) {
-  currentIdx = idx;
-  document.getElementById("passage-select").value = idx;
-  document.getElementById("passage-box").textContent = passages[idx].text;
+  currentIdx = idx; $("passage-select").value = idx;
+  paras = String(passages[idx].text || "").split(/\n+/).map(x => x.trim()).filter(Boolean);
+  H = []; RD = []; renderPassage();
+  $("ans").value = ""; showEditor(); updateCount(); $("report").innerHTML = ""; $("fmsg").textContent = ""; swtPending = null;
+  resetTimer();
 }
 function shufflePassage() {
   if (passages.length < 2) { loadPassage(0); return; }
-  let next;
-  do { next = Math.floor(Math.random() * passages.length); } while (next === currentIdx);
+  let next; do { next = Math.floor(Math.random() * passages.length); } while (next === currentIdx);
   loadPassage(next);
 }
 
-/* ── word count ── */
-function countWords(text) {
-  const trimmed = text.trim();
-  if (!trimmed) return 0;
-  return trimmed.split(/\s+/).length;
+/* ── countdown + word counter ── */
+function fmt(sec) { return String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0"); }
+function tick() {
+  const left = Math.max(0, Math.ceil((tEnd - Date.now()) / 1000));
+  $("timer").textContent = "Time Left " + fmt(left); $("timer").classList.toggle("red", left === 0);
+  if (left === 0) clearInterval(tTimer);
 }
+function resetTimer() { clearInterval(tTimer); tEnd = Date.now() + SECONDS * 1000; tick(); tTimer = setInterval(tick, 500); }
+function countWords(text) { const t = String(text).trim(); return t ? t.split(/\s+/).length : 0; }
 function updateCount() {
-  const text = document.getElementById("answer-box").value;
-  const n = countWords(text);
-  const badge = document.getElementById("count-badge");
-  const label = document.getElementById("count-label");
-  badge.textContent = n + " words";
-  if (n === 0) { badge.className = "count-badge bad"; label.textContent = ""; }
-  else if (n < 40) { badge.className = "count-badge bad"; label.textContent = "Too short — aim for 50–70 words"; }
-  else if (n < 50) { badge.className = "count-badge ok"; label.textContent = "A bit short — acceptable, but 50–70 is safer"; }
-  else if (n <= 70) { badge.className = "count-badge ideal"; label.textContent = "Ideal range"; }
-  else if (n <= 75) { badge.className = "count-badge ok"; label.textContent = "A bit long — acceptable, but 50–70 is safer"; }
-  else { badge.className = "count-badge bad"; label.textContent = "Too long — over 75 words will lose marks"; }
+  const n = countWords($("ans").value);
+  $("wc").textContent = n + " / " + LIMIT + " Word Limit"; $("wc").classList.toggle("red", n > LIMIT);
 }
-function clearAnswer() {
-  if (confirm("Clear your answer?")) { document.getElementById("answer-box").value = ""; updateCount(); }
+$("ans").addEventListener("input", updateCount);
+
+/* ── Copy / Cut / Paste (work on the answer box) ── */
+["b-copy", "b-cut", "b-paste", "b-undo", "b-redo"].forEach(id => $(id).addEventListener("mousedown", e => e.preventDefault()));
+$("b-copy").onclick = () => { const t = $("ans"); t.focus(); try { document.execCommand("copy"); } catch (e) {} };
+$("b-cut").onclick = () => { const t = $("ans"); t.focus(); try { document.execCommand("cut"); } catch (e) {} updateCount(); };
+$("b-paste").onclick = async () => {
+  const t = $("ans"); t.focus();
+  try { const txt = await navigator.clipboard.readText(); if (txt) { t.setRangeText(txt, t.selectionStart, t.selectionEnd, "end"); updateCount(); } }
+  catch (e) { try { document.execCommand("paste"); } catch (e2) {} updateCount(); }
+};
+
+/* ── the answer box: editing, and the marked-up copy shown after Finish ── */
+function showEditor() { $("ans").style.display = "block"; $("ans-view").style.display = "none"; $("ans").readOnly = false; }
+function markedAnswerHtml(f) {   // wrong words in red strikethrough, the correct word in blue right above (no explanations here)
+  const t = String(f.answer_text || ""); let pos = 0, out = "";
+  (f.marks || []).slice().sort((a, b) => a.s - b.s).forEach(m => {
+    if (!(m.s >= pos) || !(m.e > m.s) || m.e > t.length) return;
+    out += esc(t.slice(pos, m.s)) + '<span class="mk2"><span class="mf2' + (m.fix ? "" : " del") + '">' + (m.fix ? esc(m.fix) : "delete") + '</span><span class="mw2">' + esc(t.slice(m.s, m.e)) + "</span></span>";
+    pos = m.e;
+  });
+  return out + esc(t.slice(pos));
+}
+function showMarked(f) {
+  const hasMarks = f.marks && f.marks.length;
+  $("ans-view").innerHTML = hasMarks ? markedAnswerHtml(f) : esc(f.answer_text || $("ans").value);
+  $("ans-view").style.lineHeight = hasMarks ? "2.5" : "1.6";
+  $("ans").style.display = "none"; $("ans-view").style.display = "block";
 }
 
-/* ── save / load responses (stored in the student's account) ── */
-async function saveResponse() {
-  const text = document.getElementById("answer-box").value.trim();
-  if (!text) return;
-  const p = passages[currentIdx], msg = document.getElementById("save-msg");
-  const r = await PTK.api("/api/progress", { method: "POST", body: JSON.stringify({ tool: "swt", data: { passageId: p.id || "", passage: p.title, text, words: countWords(text) } }) });
-  msg.textContent = r.ok ? "Saved ✓" : (r.data.error || "Save failed");
-  setTimeout(() => { msg.textContent = ""; }, 2500);
-  if (r.ok) loadSaved();
-}
+/* ── saved responses (stored in the student's account) ── */
 async function loadSaved() {
-  const list = document.getElementById("saved-list"), noSaves = document.getElementById("no-saves");
+  const list = $("saved-list"), noSaves = $("no-saves");
   const r = await PTK.api("/api/progress?tool=swt");
   const items = (r.ok && r.data.attempts) || [];
   list.innerHTML = "";
-  document.getElementById("delall").style.display = items.length ? "" : "none";
+  $("delall").style.display = items.length ? "" : "none";
   noSaves.style.display = items.length ? "none" : "block";
   items.forEach(a => {
     const div = document.createElement("div");
@@ -211,7 +318,7 @@ async function loadSaved() {
       div.querySelector(".chk").onclick = async e => {
         const b = e.target; b.disabled = true; b.textContent = "Checking… (up to 40 seconds)";
         const x = await PTK.api("/api/swt-feedback", { method: "POST", body: JSON.stringify({ attemptId: a.id }) });
-        if (x.ok) { document.getElementById("report").innerHTML = renderReport(x.data); loadSaved(); return; }
+        if (x.ok) { $("report").innerHTML = renderReport(x.data, true); loadSaved(); return; }
         b.disabled = false; b.textContent = "Check now";
         div.querySelector(".pm").innerHTML = x.data.cause ? aiErrorHtml(x.data, "answer", "this list") : `<p style="color:#b91c1c"><b>${esc(x.data.error || "Something went wrong.")}</b></p>`;
       };
@@ -231,18 +338,19 @@ async function deleteAll() {
   loadSaved();
 }
 
-/* ── AI check (your method, scored out of 9) ── */
+/* ── the report, shown right under the answer ── */
 const li = a => (a && a.length) ? "<ul style='margin:4px 0 0 18px;padding:0'>" + a.map(x => "<li>" + x + "</li>").join("") + "</ul>" : "";
-function renderReport(f) {
-  const tag = f.mode === "method"
-    ? "<span style='background:#dcfce7;color:#15803d;padding:2px 10px;border-radius:12px;font-size:12px'>✓ Built with your method</span>"
-    : "<span style='background:#fef3c7;color:#92400e;padding:2px 10px;border-radius:12px;font-size:12px'>Judged as a general answer (not built from passage sentences)</span>";
+function renderReport(f, inBox) {   // inBox: the marked answer is already shown in the answer box above
+  const tag = f.mode === "method" ? "<span style='background:#dcfce7;color:#15803d;padding:2px 10px;border-radius:12px;font-size:12px'>Built using Shortcut Mode</span>" : "";
   let h = `<div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin-top:14px">
     <div style="font-size:36px;font-weight:700;color:#1e2a78">${esc(f.score)} <span style="font-size:18px">/ 9</span></div>
     <div style="font-size:12px;color:#6b7280;margin-bottom:6px">Estimated score for this section (not an official PTE result)</div>${tag}`;
   if (f.ai === false) h += `<p style="font-size:12px;color:#92400e">The AI was busy, so this is the rule-based check of your method.</p>`;
   if (f.traits) h += `<table style="margin:10px 0;font-size:13px;border-collapse:collapse"><tr><td style="padding:2px 12px 2px 0">Content</td><td><b>${f.traits.content}/4</b></td></tr><tr><td>Form</td><td><b>${f.traits.form}/1</b></td></tr><tr><td>Grammar</td><td><b>${f.traits.grammar}/2</b></td></tr><tr><td>Vocabulary</td><td><b>${f.traits.vocab}/2</b></td></tr></table>`;
+  if (typeof f.pct_from_passage === "number") h += `<p style="margin:8px 0 0;font-size:14px"><b>${f.pct_from_passage}%</b> of your words come from the passage.</p>`;
   if (f.strengths && f.strengths.length) h += `<p style="color:#15803d;font-weight:700;margin:12px 0 0">What worked</p>` + li(f.strengths.map(esc));
+  if (!inBox && f.marks && f.marks.length && f.answer_text) h += `<p style="font-weight:700;margin:12px 0 4px">Your answer with small fixes</p><div style="background:#fbfbfb;border:1px solid #e5e7eb;padding:8px 12px;font-size:14px;line-height:2.5;white-space:pre-wrap">${markedAnswerHtml(f)}</div>`;
+  if (f.marks && f.marks.length) h += `<p style="color:#1d4ed8;font-weight:700;margin:12px 0 0">Spelling and grammar fixes</p>` + li(f.marks.map(m => `<del style="color:#dc2626">${esc(String(f.answer_text || "").slice(m.s, m.e))}</del> &rarr; <b style="color:#1d4ed8">${m.fix ? esc(m.fix) : "(delete)"}</b>${m.why ? " &mdash; " + esc(m.why) : ""}`));
   const fixes = (f.issues || []).map(i => `<b>−${esc(i.deduction)}</b> ${esc(i.message)}${i.why ? " <i>(" + esc(i.why) + ")</i>" : ""}`);
   if (f.joining_deduction) fixes.push(`<b>−${esc(f.joining_deduction)}</b> The joining words or sentence choice could fit the meaning better.`);
   if (fixes.length) h += `<p style="color:#b45309;font-weight:700;margin:12px 0 0">To fix</p>` + li(fixes);
@@ -251,40 +359,62 @@ function renderReport(f) {
   if (f.summary) h += `<p style="margin:12px 0 0">${esc(f.summary)}</p>`;
   return h + "</div>";
 }
+
+/* ── Finish: save + check with the AI ── */
 let swtPending = null;   // { id, text }: an answer saved because the AI was unavailable
-async function checkAI() {
-  const text = document.getElementById("answer-box").value.trim();
-  if (countWords(text) < 3) { alert("Write your summary first."); return; }
-  const p = passages[currentIdx], box = document.getElementById("report"), btn = document.getElementById("aibtn");
-  btn.disabled = true;
+async function finish() {
+  const text = $("ans").value.trim();
+  if (countWords(text) < 3) { $("fmsg").textContent = "Write your summary first."; return; }
+  $("fmsg").textContent = "";
+  const p = passages[currentIdx], box = $("report"), btn = $("finish");
+  btn.disabled = true; $("ans").readOnly = true; clearInterval(tTimer);
   box.innerHTML = "<p style='font-size:14px'><b>Checking your answer…</b> This can take up to 40 seconds when the AI is busy. Please keep this page open.</p>";
   const r = await PTK.api("/api/swt-feedback", { method: "POST", body: JSON.stringify({ passage: { id: p.id || "", title: p.title, text: p.text }, answer: text, attemptId: swtPending && swtPending.text === text ? swtPending.id : undefined }) });
   btn.disabled = false;
   if (!r.ok) {
+    $("ans").readOnly = false;
     if (r.data.cause) {   // the AI could not answer: the server saved the answer; explain why and when to retry
       swtPending = { id: r.data.attempt_id, text };
-      box.innerHTML = aiErrorHtml(r.data, "answer", "Saved Responses below") + `<button class="btn-primary" onclick="checkAI()">Check again</button>`;
+      box.innerHTML = aiErrorHtml(r.data, "answer", "Saved Responses below") + `<button class="btn-primary" onclick="finish()">Check again</button>`;
       loadSaved(); return;
     }
-    box.innerHTML = `<p style="color:#b91c1c"><b>${esc(r.data.error || "Something went wrong.")}</b></p>` + (r.data.login ? "" : `<button class="btn-primary" onclick="checkAI()">Try again</button>`);
+    box.innerHTML = `<p style="color:#b91c1c"><b>${esc(r.data.error || "Something went wrong.")}</b></p>` + (r.data.login ? "" : `<button class="btn-primary" onclick="finish()">Try again</button>`);
     return;
   }
   swtPending = null;
-  box.innerHTML = renderReport(r.data);
+  showMarked(r.data);
+  box.innerHTML = renderReport(r.data, true) + `<div class="act-row"><button class="btn-secondary" id="again">Try again</button><button class="btn-primary" id="nextp">Next passage</button></div>`;
+  $("again").onclick = () => { showEditor(); box.innerHTML = ""; $("ans").focus(); resetTimer(); window.scrollTo({ top: $("pt-card").offsetTop - 80, behavior: "smooth" }); };
+  $("nextp").onclick = () => { shufflePassage(); window.scrollTo({ top: 0, behavior: "smooth" }); };
   loadSaved();
+}
+$("finish").onclick = finish;
+
+/* ── the slide-up page ── */
+function setOverlay(open) {
+  const L = $("ov-layer"); L.classList.toggle("open", open); L.setAttribute("aria-hidden", open ? "false" : "true");
+  const t = $("ov-tab"); t.setAttribute("aria-expanded", open ? "true" : "false"); t.setAttribute("aria-label", open ? "Close template chunks" : "Open template chunks");
+}
+$("ov-tab").onclick = () => setOverlay(!$("ov-layer").classList.contains("open"));
+$("ov-back").onclick = () => setOverlay(false);
+document.addEventListener("keydown", e => { if (e.key === "Escape") setOverlay(false); });
+async function loadTemplates() {
+  let items = [];
+  try { const d = await (await fetch("/api/content?tool=swtt")).json(); items = d.items || []; } catch (e) {}
+  if (!items.length) { try { items = (await (await fetch("/swt-tpl-seed.json")).json()).items || []; } catch (e) {} }
+  const slot = s => esc(s).replace(/\[([^\]]+)\]/g, '<span class="slot">$1</span>');
+  $("ov-chunks").innerHTML = items.length ? items.map(it => `<div class="ovc"><div class="ovc-t">${esc(it.title)}</div><p class="ovc-x">${slot(it.text)}</p>${it.example ? `<p class="ovc-ex"><b>Example:</b> ${esc(it.example)}</p>` : ""}</div>`).join("") : '<p class="ov-sub">No template chunks yet.</p>';
 }
 
 /* ── one-time: bring responses saved in this browser (old version) into the account ── */
-function localSaves() {
-  try { return Object.keys(localStorage).filter(k => k.startsWith("swt_save_")); } catch (e) { return []; }
-}
+function localSaves() { try { return Object.keys(localStorage).filter(k => k.startsWith("swt_save_")); } catch (e) { return []; } }
 function offerMigration() {
   const keys = localSaves();
   if (!keys.length) return;
-  const box = document.getElementById("migrate");
+  const box = $("migrate");
   box.innerHTML = `<div style="background:#fef9c3;border:1px solid #fde047;border-radius:8px;padding:10px;font-size:13px;margin-bottom:10px">
     You have <b>${keys.length}</b> response(s) saved only in this browser. <button class="btn-secondary" id="migbtn" style="margin-left:6px">Move them to my account</button></div>`;
-  document.getElementById("migbtn").onclick = async () => {
+  $("migbtn").onclick = async () => {
     for (const k of keys.sort()) {
       try {
         const e = JSON.parse(localStorage.getItem(k));
@@ -301,8 +431,8 @@ PTK.start(async () => {
   await loadPassages();
   populateSelect();
   loadPassage(0);
-  updateCount();
   loadSaved();
+  loadTemplates();
   offerMigration();
 });
 </script>

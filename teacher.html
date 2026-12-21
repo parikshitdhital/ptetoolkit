@@ -107,6 +107,21 @@
       </div>
       <h2>Passages (<span id="swt-count">0</span>)</h2>
       <div id="swt-list"></div>
+
+      <h2 style="margin-top:30px">Template chunks for the slide-up page (<span id="swtt-count">0</span>)</h2>
+      <p class="hint" id="swtt-note"></p>
+      <input id="swtt-title" placeholder="Chunk title (e.g. 1. The universal pattern)">
+      <textarea id="swtt-text" placeholder="The template. Put every blank in [square brackets], e.g. The passage explains that [main idea], while [first supporting point], and also [second supporting point], which ultimately [result]." style="margin-top:8px;min-height:70px"></textarea>
+      <textarea id="swtt-ex" placeholder="Optional example answer built with this template (about 60 to 70 words)" style="margin-top:8px;min-height:90px"></textarea>
+      <div class="hint" id="swtt-stats" style="margin-top:4px"></div>
+      <button id="swtt-save">Add chunk</button>
+      <button class="out" id="swtt-cancel" style="display:none;margin-left:6px">Cancel edit</button>
+      <div class="msg" id="swtt-msg"></div>
+      <div id="swtt-import" style="display:none;margin:10px 0">
+        <button id="swtt-importbtn">Import the 5 starter chunks</button>
+        <span class="hint">Copies them into your list so you can edit or delete them.</span>
+      </div>
+      <div id="swtt-list"></div>
     </div>
 
     <div class="pane" id="t-coll" style="display:none">
@@ -171,7 +186,7 @@ async function login(user, pass, silent) {
   $('login').style.display = 'none'; $('panel').style.display = 'block';
   $('who').textContent = isOwner() ? 'Logged in as Owner' : 'Logged in as ' + auth.name + ' (staff teacher)';
   $('ownerOnly').style.display = isOwner() ? 'block' : 'none';
-  loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadColl();
+  loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadSWTT(); loadColl();
 }
 $('loginBtn').onclick = () => login($('lu').value, $('pw').value, false);
 $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') login($('lu').value, $('pw').value, false); });
@@ -501,6 +516,53 @@ $('swt-importbtn').onclick = async () => {
   } catch (e) { say('swt-msg', e.message, false); }
 };
 
+/* ---------- template chunks (shown in the slide-up page of the Summarize Written Text screen) ---------- */
+let swttEditId = null, swttSeed = null;
+const wordsN = s => (String(s).trim().match(/\S+/g) || []).length;
+function swttStats() {
+  const t = $('swtt-text').value, ex = $('swtt-ex').value;
+  const fixed = wordsN(t.replace(/\[[^\]]*\]/g, ' ').replace(/[,.;:!?]/g, ' ')), n = wordsN(ex);
+  $('swtt-stats').textContent = t.trim() ? 'Fixed template words: ' + fixed + (n ? ' · Example: ' + n + ' words · template share ' + Math.round(100 * fixed / n) + '% (aim for under 30%)' : '') : '';
+}
+['swtt-text', 'swtt-ex'].forEach(id => $(id).addEventListener('input', swttStats));
+async function loadSWTT() {
+  const d = await fetch('/api/content?tool=swtt').then(r => r.json()).catch(() => ({ items: [] }));
+  const items = d.items || [];
+  $('swtt-count').textContent = items.length;
+  $('swtt-import').style.display = items.length ? 'none' : 'block';
+  $('swtt-note').textContent = items.length ? 'Students see exactly these chunks in the slide-up page.' : 'Students currently see 5 built-in chunks. Add your own below, or import the built-in ones to edit them. Once you add any chunk, students see only your list.';
+  $('swtt-list').innerHTML = '';
+  items.forEach(it => {
+    const row = document.createElement('div'); row.className = 'q';
+    const info = document.createElement('div');
+    info.innerHTML = '<b></b><br><small></small>';
+    info.querySelector('b').textContent = it.title;
+    info.querySelector('small').textContent = it.text;
+    const box = document.createElement('div'); box.style.cssText = 'display:flex;gap:6px';
+    const mk = (t, cls, fn) => { const b = document.createElement('button'); b.textContent = t; b.className = cls; b.style.margin = 0; b.onclick = fn; box.append(b); };
+    mk('Edit', 'out', () => { swttEditId = it.id; $('swtt-title').value = it.title; $('swtt-text').value = it.text; $('swtt-ex').value = it.example || ''; swttStats(); $('swtt-save').textContent = 'Save changes'; $('swtt-cancel').style.display = 'inline-block'; $('swtt-title').scrollIntoView({ behavior: 'smooth' }); });
+    mk('Delete', 'del', async () => { if (confirm('Delete this chunk?')) { try { await ccall('DELETE', null, '?tool=swtt&id=' + encodeURIComponent(it.id)); if (swttEditId === it.id) swttReset(); loadSWTT(); } catch (e) { say('swtt-msg', e.message, false); } } });
+    row.append(info, box); $('swtt-list').append(row);
+  });
+}
+function swttReset() { swttEditId = null; $('swtt-title').value = ''; $('swtt-text').value = ''; $('swtt-ex').value = ''; swttStats(); $('swtt-save').textContent = 'Add chunk'; $('swtt-cancel').style.display = 'none'; }
+$('swtt-cancel').onclick = swttReset;
+$('swtt-save').onclick = async () => {
+  const item = { title: $('swtt-title').value, text: $('swtt-text').value, example: $('swtt-ex').value };
+  try {
+    if (swttEditId) await ccall('PUT', { tool: 'swtt', id: swttEditId, item });
+    else await ccall('POST', { tool: 'swtt', item });
+    say('swtt-msg', swttEditId ? 'Changes saved.' : 'Chunk added.', true); swttReset(); loadSWTT();
+  } catch (e) { say('swtt-msg', e.message, false); }
+};
+$('swtt-importbtn').onclick = async () => {
+  try {
+    if (!swttSeed) swttSeed = await (await fetch('/swt-tpl-seed.json')).json();
+    await ccall('POST', { tool: 'swtt', items: swttSeed.items });
+    say('swtt-msg', 'Imported ' + swttSeed.items.length + ' chunks.', true); loadSWTT();
+  } catch (e) { say('swtt-msg', e.message, false); }
+};
+
 /* ---------- collocations (added to the built-in list on the Collocations page) ---------- */
 const COLL_CATS = ['Adjective + Noun', 'Verb + Noun', 'Adverb + Adjective', 'Noun + Noun', 'Verb + Preposition', 'Fixed Academic Phrases'];  // same order as collocations.html
 let collEditId = null;
@@ -574,7 +636,7 @@ async function showProgress(s, box) {
 try {
   const saved = JSON.parse(sessionStorage.getItem('tauth') || 'null');
   if (saved && saved.owner) login('', saved.pass, true);
-  else if (saved && saved.token) { auth = saved; fetch('/api/questions?auth=1', { headers: hdr() }).then(r => { if (r.ok) { $('login').style.display = 'none'; $('panel').style.display = 'block'; $('who').textContent = 'Logged in as ' + auth.name + ' (staff teacher)'; $('ownerOnly').style.display = 'none'; loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadColl(); } else auth = null; }); }
+  else if (saved && saved.token) { auth = saved; fetch('/api/questions?auth=1', { headers: hdr() }).then(r => { if (r.ok) { $('login').style.display = 'none'; $('panel').style.display = 'block'; $('who').textContent = 'Logged in as ' + auth.name + ' (staff teacher)'; $('ownerOnly').style.display = 'none'; loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadSWTT(); loadColl(); } else auth = null; }); }
 } catch (e) {}
 </script>
 </body>

@@ -1,0 +1,29 @@
+{
+ "items": [
+  {
+   "title": "1. The universal pattern",
+   "text": "The passage explains that [main idea], while [first supporting point], and also [second supporting point], which ultimately [result or conclusion].",
+   "example": "The passage explains that rooftop gardens are spreading rapidly across crowded cities as residents transform unused building tops into productive green spaces, while local councils provide grants and free training to encourage the movement, and also neighbours share harvests, tools and seeds, which ultimately lowers household food costs, cools nearby buildings, improves air quality and strengthens community bonds in many busy districts."
+  },
+  {
+   "title": "2. Problem, cause and solution",
+   "text": "The passage highlights [problem] caused by [cause], and although [difficulty or opposing view], the author suggests [solution or outcome].",
+   "example": "The passage highlights a growing amount of plastic waste in the oceans caused by careless disposal and poorly managed recycling systems, and although cleaning campaigns remove some rubbish from beaches every year, the author suggests that banning single-use products, improving waste collection and teaching communities about recycling would protect marine life and coastal economies far more effectively over the coming decades."
+  },
+  {
+   "title": "3. Pros and cons",
+   "text": "According to the passage, [topic] offers [benefit 1] and [benefit 2], whereas [drawback or limitation], so [overall conclusion].",
+   "example": "According to the passage, remote work offers employees greater flexibility, better family time and savings on daily travel, whereas isolation from colleagues and blurred boundaries between home and office can reduce motivation and damage teamwork, so companies should combine home working with regular face-to-face team meetings, clear communication rules and flexible schedules to keep staff productive, connected, healthy and satisfied."
+  },
+  {
+   "title": "4. Change over time",
+   "text": "The text describes how [subject] changed from [earlier situation] to [later situation], mainly because [reason], and [effect or implication].",
+   "example": "The text describes how city transport changed from crowded roads full of private cars to modern networks of trams, buses and cycle lanes, mainly because rising pollution and constant traffic jams pushed governments to invest heavily in public services, and the result has been cleaner air, shorter journeys, quieter streets, lower travel costs and more people choosing healthier ways to travel."
+  },
+  {
+   "title": "5. Argument and evidence",
+   "text": "The author argues that [claim], supported by [evidence 1] and [evidence 2], yet [counterpoint], therefore [conclusion].",
+   "example": "The author argues that schools should start later in the morning, supported by research showing that teenagers sleep better and concentrate more easily, and by trials reporting higher attendance and improved exam grades, yet some parents worry about disrupted work schedules and after-school activities, therefore schools should introduce the change gradually while consulting families, students and teachers about practical timetables."
+  }
+ ]
+}
