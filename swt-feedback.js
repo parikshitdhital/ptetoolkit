@@ -78,14 +78,9 @@ function analyze(passage, answerRaw) {
     const n = i + 1;
     if (i > 0 && s.startsUpper && !segs[i - 1].stopAfter) {
       const w = (s.text.match(/^\S+/) || [''])[0];
-      add('cap_' + n, 'Sentence ' + n + ' starts with a capital ("' + w + '"). After a joining word, make its first letter small.', 0.5, true, { maybeExempt: true });
+      add('cap_' + n, '"' + w + '" starts with a capital letter in the middle of the sentence. Use a small letter unless it is a name or "I".', 0.5, true, { maybeExempt: true });
     }
-    if (s.kind === 'near') add('near_' + n, 'Sentence ' + n + ' is almost, but not exactly, the passage sentence (some words were changed).', 0.5, true, { closest: s.closest });
-    if (s.kind === 'other') add('own_' + n, 'Sentence ' + n + ' is not a sentence from the passage.', 1.0, true, { closest: s.closest });
-    if (s.joiner && s.comma === false) add('comma_' + n, 'Put a comma before the joining word "' + s.joiner + '".', 0.5, true);
-    if (s.otherJoiner) add('joiner_' + n, '"' + s.joiner + '" is not one of your method words (and / but / while / whereas).', 0.5, true);
-    if (s.semicolon) add('semi_' + n, 'Use a comma and a joining word instead of a semicolon.', 1.0, false);
-    if (s.noJoiner) add('nojoin_' + n, 'Sentences must be joined with a comma and a joining word.', 1.0, false);
+    if (s.joiner && s.comma === false) add('comma_' + n, 'Put a comma before the joining word "' + s.joiner + '" when it joins two parts of the sentence.', 0.5, true);
   });
 
   const covered = segs.filter(s => s.kind !== 'other').reduce((n, s) => n + wordsOf(s.text).length, 0);
@@ -105,27 +100,25 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number(n) || 0));
 
 function strengthsOf(a) {
   const out = [];
-  const ex = a.segs.filter(s => s.kind === 'exact').length;
-  if (ex) out.push(ex === a.segs.length ? 'All ' + ex + ' sentence' + (ex > 1 ? 's were' : ' was') + ' copied exactly from the passage.' : ex + ' of ' + a.segs.length + ' sentences were copied exactly from the passage.');
-  if (a.joiners.length && !a.issues.some(i => /^(joiner|nojoin|semi)_/.test(i.id))) out.push('Joining words used correctly: ' + a.joiners.join(', ') + '.');
-  if (a.wc >= 50 && a.wc <= 70) out.push('Word count (' + a.wc + ') is in the ideal 50-70 range.');
-  if (!a.issues.some(i => ['mid_stop', 'end_stop', 'cap_first'].includes(i.id))) out.push('Punctuation follows the method: one sentence with one full stop at the end.');
+  if (a.joiners.length && !a.issues.some(i => /^comma_/.test(i.id))) out.push('Commas and joining words are used correctly: ' + a.joiners.join(', ') + '.');
+  if (a.wc >= 50 && a.wc <= 70) out.push('Word count (' + a.wc + ') is in the 50-70 range.');
+  if (!a.issues.some(i => ['mid_stop', 'end_stop', 'cap_first'].includes(i.id))) out.push('One sentence, starting with a capital letter and ending with a single full stop.');
   return out;
 }
 
 /* ───────────── the AI part ───────────── */
-const SYSTEM = `You are a friendly PTE coach checking a "Summarize Written Text" answer. The teacher's METHOD, which works very well in the real test:
-1) Pick one full, independent sentence from the passage and write it exactly as it is.
-2) Replace its ending full stop with a comma.
-3) Add a joining word (and / but / while / whereas).
-4) Add another sentence from the passage with its first letter lowercased.
-Repeat until 50-70 words. Capitalise the very first letter, end with ONE full stop, never use a full stop in the middle.
+const SYSTEM = `You are a kind, encouraging PTE coach checking a "Summarize Written Text" answer. The student must write ONE sentence (about 50 to 70 words) that summarises the passage.
 
-The server already checked the answer by rules and gives you FACTS. Treat the facts as correct. Your job:
-- mode "method" (the answer is built from passage sentences): decide "joining_deduction": 0 if the joining words suit the meaning of the two sentences (and = adds, but/whereas = contrast, while = contrast or parallel) AND the chosen sentences capture the passage's main ideas; 0.5 if the joining words clearly do not fit or the chosen sentences miss the main idea. For each server issue with adjustable=true, give a "deduction" between 0.5 and 1.0 depending on how serious it is (a tiny change = 0.5, a changed meaning = 1.0). If an issue has maybeExempt=true and the capital letter belongs to a proper noun, acronym or "I", give deduction 0 and say why.
-- mode "fair" (the answer is NOT built from passage sentences): judge fairly like the real PTE. Give "traits": content 0-4 (covers the main points accurately, one sentence), grammar 0-2, vocab 0-2. Do not score form (server does). Also give "marks": the real spelling, grammar and word-form slips in the student's answer, so they can be highlighted. "wrong" must be copied EXACTLY from the student's answer, the shortest span (usually 1 to 3 words) and one slip per item, for example "These" and "gopd" separately in "These is a gopd fruit". "fix" is the replacement (empty string to delete). "why" is at most 15 words, simple and kind. At most 12 items, in order of appearance, no overlaps. Do not list style preferences. In mode "method" return an empty list for marks.
+The server already checked the answer by rules and gives you FACTS (word count, how the answer is split into parts, which parts are copied from the passage, and punctuation issues). Treat the facts as correct.
+
+IMPORTANT: Never judge, mention or teach any particular writing method or shortcut. Never tell the student to copy, join, shorten or change sentences from the passage. Students may copy from the passage, write their own words, or mix both, and all of that is fine. Be generous: the answer only has to be related to the passage. It does not need to be perfectly sensible, complete or well organised. Judge only: (1) grammar, (2) correct use of joining words and punctuation, (3) form (one sentence), (4) the overall answer.
+
+- mode "method" (most words come from the passage): give "grammar_deduction": 0 if the student's own words are grammatically fine (text copied from the passage is always fine), 0.5 for one or two small slips, 1 for several slips that make the sentence hard to read. Give "joining_deduction": 0 normally, 0.5 only if a joining word is clearly misused (for example two parts with no joining word at all, or a contrast word between two ideas that clearly add to each other). Set "irrelevant" to true only if the answer has nothing to do with the passage. For each server issue with adjustable=true give a "deduction" between 0.5 and 1.0 (a tiny slip = 0.5). If an issue has maybeExempt=true and the capital letter belongs to a proper noun, acronym or "I", give deduction 0 and say why.
+- mode "fair" (most words are the student's own): judge fairly like the real PTE, but generously. Give "traits": content 0-4 (a clear summary of the main points; if the answer is related to the passage and covers at least one main idea give at least 2, give 0 only if it is absolutely irrelevant, and slightly muddled sense is fine), grammar 0-2, vocab 0-2. Do not score form (server does).
+- In BOTH modes give "marks": the real spelling, grammar and word-form slips in words the student wrote themselves (never in text copied from the passage), so they can be highlighted. "wrong" must be copied EXACTLY from the student's answer, the shortest span (usually 1 to 3 words) and one slip per item, for example "These" and "gopd" separately in "These is a gopd fruit". "fix" is the replacement (empty string to delete). "why" is at most 15 words, simple and kind. At most 12 items, in order of appearance, no overlaps. Do not list style preferences.
+- "suggestions" are short and kind and only about grammar, punctuation, word choice or clarity.
 Write warm, short, simple English for non-native learners. Never invent text. Return ONLY JSON:
-{"joining_deduction":0,"marks":[{"wrong":"exact words","fix":"replacement","why":"short reason","type":"spelling | grammar | vocabulary | punctuation | word order | missing word | extra word"}],"issue_adjustments":[{"id":"cap_2","deduction":0.5,"why":"short reason"}],"strengths":["..."],"suggestions":["..."],"traits":{"content":0,"grammar":0,"vocab":0},"better_version":"(fair mode: one improved answer in the method style using exact passage sentences; method mode: leave empty)","summary":"1-2 encouraging sentences"}`;
+{"joining_deduction":0,"grammar_deduction":0,"irrelevant":false,"marks":[{"wrong":"exact words","fix":"replacement","why":"short reason","type":"spelling | grammar | vocabulary | punctuation | word order | missing word | extra word"}],"issue_adjustments":[{"id":"cap_2","deduction":0.5,"why":"short reason"}],"strengths":["..."],"suggestions":["..."],"traits":{"content":0,"grammar":0,"vocab":0},"better_version":"(mode fair only: one improved version of the student's OWN sentence, 60 to 70 words, keeping their ideas; mode method: leave empty)","summary":"1-2 encouraging sentences"}`;
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -196,6 +189,9 @@ module.exports = async (req, res) => {
     const formOk = a.wc >= 5 && a.wc <= 75 && !a.issues.some(i => i.id === 'mid_stop');
     if (a.mode === 'method') {
       joinDeduction = ai ? (Number(ai.joining_deduction) >= 0.25 ? 0.5 : 0) : 0;
+      const gd = ai ? clamp(roundHalf(Number(ai.grammar_deduction) || 0), 0, 1) : 0;
+      if (gd > 0) issues.push({ id: 'grammar', message: 'A few grammar slips affect the score (see the highlighted words).', deduction: gd, why: '' });
+      if (ai && (ai.irrelevant === true || ai.irrelevant === 'true')) issues.push({ id: 'irrelevant', message: 'The answer does not seem to be about this passage.', deduction: 9, why: '' });
       score = clamp(roundHalf(9 - joinDeduction - issues.reduce((n, i) => n + i.deduction, 0)), 0, 9);
     } else {
       const t = (ai && ai.traits) || {};
@@ -211,9 +207,9 @@ module.exports = async (req, res) => {
       joining_deduction: joinDeduction,
       suggestions: ((ai && ai.suggestions) || []).map(x => String(x).slice(0, 220)).slice(0, 4),
       traits, better_version: a.mode === 'fair' ? String((ai && ai.better_version) || '').slice(0, 800) : '',
-      summary: String((ai && ai.summary) || (aiDown ? 'The AI was unavailable, so this is the rule-based check of your method.' : '')).slice(0, 400),
+      summary: String((ai && ai.summary) || (aiDown ? 'The AI was unavailable, so this is only the rule-based check (punctuation, form and joining words).' : '')).slice(0, 400),
       answer_text: answer,   // the answer the marks below point into
-      marks: a.mode === 'fair' ? buildMarks(answer, ai && ai.marks).slice(0, 12) : [],
+      marks: buildMarks(answer, ai && ai.marks).slice(0, 12),
       pct_from_passage: a.mode === 'fair' ? pctFromPassage(passage, answer) : null
     };
     if (aiDown && a.mode === 'method') fb.suggestions = a.issues.slice(0, 4).map(i => i.message);

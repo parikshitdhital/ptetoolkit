@@ -345,17 +345,17 @@ function renderReport(f, inBox) {   // inBox: the marked answer is already shown
   let h = `<div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin-top:14px">
     <div style="font-size:36px;font-weight:700;color:#1e2a78">${esc(f.score)} <span style="font-size:18px">/ 9</span></div>
     <div style="font-size:12px;color:#6b7280;margin-bottom:6px">Estimated score for this section (not an official PTE result)</div>${tag}`;
-  if (f.ai === false) h += `<p style="font-size:12px;color:#92400e">The AI was busy, so this is the rule-based check of your method.</p>`;
+  if (f.ai === false) h += `<p style="font-size:12px;color:#92400e">The AI was busy, so this is only the rule-based check (punctuation, form and joining words).</p>`;
   if (f.traits) h += `<table style="margin:10px 0;font-size:13px;border-collapse:collapse"><tr><td style="padding:2px 12px 2px 0">Content</td><td><b>${f.traits.content}/4</b></td></tr><tr><td>Form</td><td><b>${f.traits.form}/1</b></td></tr><tr><td>Grammar</td><td><b>${f.traits.grammar}/2</b></td></tr><tr><td>Vocabulary</td><td><b>${f.traits.vocab}/2</b></td></tr></table>`;
   if (typeof f.pct_from_passage === "number") h += `<p style="margin:8px 0 0;font-size:14px"><b>${f.pct_from_passage}%</b> of your words come from the passage.</p>`;
   if (f.strengths && f.strengths.length) h += `<p style="color:#15803d;font-weight:700;margin:12px 0 0">What worked</p>` + li(f.strengths.map(esc));
   if (!inBox && f.marks && f.marks.length && f.answer_text) h += `<p style="font-weight:700;margin:12px 0 4px">Your answer with small fixes</p><div style="background:#fbfbfb;border:1px solid #e5e7eb;padding:8px 12px;font-size:14px;line-height:2.5;white-space:pre-wrap">${markedAnswerHtml(f)}</div>`;
   if (f.marks && f.marks.length) h += `<p style="color:#1d4ed8;font-weight:700;margin:12px 0 0">Spelling and grammar fixes</p>` + li(f.marks.map(m => `<del style="color:#dc2626">${esc(String(f.answer_text || "").slice(m.s, m.e))}</del> &rarr; <b style="color:#1d4ed8">${m.fix ? esc(m.fix) : "(delete)"}</b>${m.why ? " &mdash; " + esc(m.why) : ""}`));
   const fixes = (f.issues || []).map(i => `<b>−${esc(i.deduction)}</b> ${esc(i.message)}${i.why ? " <i>(" + esc(i.why) + ")</i>" : ""}`);
-  if (f.joining_deduction) fixes.push(`<b>−${esc(f.joining_deduction)}</b> The joining words or sentence choice could fit the meaning better.`);
+  if (f.joining_deduction) fixes.push(`<b>−${esc(f.joining_deduction)}</b> The joining words could fit the meaning better.`);
   if (fixes.length) h += `<p style="color:#b45309;font-weight:700;margin:12px 0 0">To fix</p>` + li(fixes);
   if (f.suggestions && f.suggestions.length) h += `<p style="color:#1e2a78;font-weight:700;margin:12px 0 0">Suggestions</p>` + li(f.suggestions.map(esc));
-  if (f.better_version) h += `<p style="font-weight:700;margin:12px 0 0">A better answer in your method</p><div style="background:#f3f4f6;border-radius:6px;padding:8px;font-size:14px">${esc(f.better_version)}</div>`;
+  if (f.better_version) h += `<p style="font-weight:700;margin:12px 0 0">A better version of your answer</p><div style="background:#f3f4f6;border-radius:6px;padding:8px;font-size:14px">${esc(f.better_version)}</div>`;
   if (f.summary) h += `<p style="margin:12px 0 0">${esc(f.summary)}</p>`;
   return h + "</div>";
 }
