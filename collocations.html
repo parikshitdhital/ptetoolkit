@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<script src="ptk-nav.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PTE Collocations</title>
 <style>
@@ -1225,6 +1226,26 @@ function renderPassage(){
       }
     </div>`;
 }
+
+// ── COLLOCATIONS ADDED BY TEACHERS (Teacher Panel → Collocations) ──
+// They are added to the built-in list above. If this can't load, the built-in list still works.
+fetch('/api/content?tool=coll').then(r=>r.ok?r.json():null).then(d=>{
+  if(!d||!Array.isArray(d.items)) return;
+  let added=0;
+  d.items.forEach(it=>{
+    if(!it||!it.stem||!it.answer) return;
+    const c=parseInt(it.cat,10);
+    if(!(c>=0&&c<CATS.length)) return;
+    DATA.push([String(it.stem),String(it.answer),c,String(it.example||''),String(it.meaning||'')]);
+    added++;
+  });
+  if(!added) return;
+  document.getElementById('total-count').textContent=DATA.length+' collocations';
+  if(currentMode==='list'){
+    const sel=document.querySelector('#mode-list select'), q=document.getElementById('ls-search');
+    renderList(sel?parseInt(sel.value):-1, q?q.value:'');
+  }
+}).catch(()=>{});
 
 // ── INIT ─────────────────────────────────────
 renderList(-1,'');

@@ -40,11 +40,10 @@
 
   <div id="login">
     <h2 style="margin-top:0">Teacher Login</h2>
-    <input id="lu" placeholder="Username (staff teachers only)" autocapitalize="off" autocomplete="username">
+    <input id="lu" placeholder="Username" autocapitalize="off" autocomplete="username">
     <input type="password" id="pw" placeholder="Password" autocomplete="current-password">
     <button id="loginBtn" style="width:100%">Login</button>
     <div class="msg" id="loginMsg"></div>
-    <p class="hint">Owner: leave the username empty and enter the owner password.<br>Staff teachers: enter the username and password you were given.</p>
   </div>
 
   <div id="panel">
@@ -178,7 +177,7 @@ async function login(user, pass, silent) {
       const r = await fetch('/api/login', { method: 'POST', headers: J, body: JSON.stringify({ username: user, password: pass }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { if (!silent) say('loginMsg', d.error || 'Login failed.', false); return; }
-      if (d.role !== 'teacher') { if (!silent) say('loginMsg', 'This is not a teacher account. Students log in on the Practice page.', false); return; }
+      if (d.role !== 'teacher') { if (!silent) say('loginMsg', 'This is not a teacher account.', false); return; }
       auth = { role: 'teacher', token: d.token, name: d.name };
     }
   } catch (e) { if (!silent) say('loginMsg', 'Could not reach the server.', false); return; }

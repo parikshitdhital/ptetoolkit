@@ -4,88 +4,89 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PTE Practice Toolkit</title>
+<script src="ptk-nav.js"></script>
 <link rel="stylesheet" href="style.css">
+<style>
+  #login-view, #home-view { display:none; }
+  body.login { background:#eef1f8; min-height:100vh; display:flex; flex-direction:column; margin:0; }
+  body.login .ptk-banner, body.login .ptk-banner-spacer { display:none !important; }
+  body.login #login-view { display:flex; flex:1; align-items:center; justify-content:center; padding:32px 16px; }
+  body.home #home-view { display:block; }
+  .lg { width:100%; max-width:360px; background:#fff; border:1px solid #e5e7eb; border-radius:16px; box-shadow:0 10px 30px rgba(30,42,120,.10); padding:30px 26px; text-align:center; }
+  .lg img { height:84px; width:auto; }
+  .lg h1 { margin:12px 0 22px; font-size:21px; color:#1e2a78; }
+  .lg input { width:100%; box-sizing:border-box; padding:12px; margin-bottom:12px; border:1px solid #cbd5e1; border-radius:8px; font-size:16px; }
+  .lg input:focus { outline:2px solid #1e2a78; outline-offset:0; border-color:#1e2a78; }
+  .pw { position:relative; } .pw input { padding-right:48px; }
+  .eye { position:absolute; right:4px; top:4px; width:40px; height:38px; background:none; border:0; cursor:pointer; font-size:18px; opacity:.55; }
+  .eye[aria-pressed="true"] { opacity:1; }
+  .lg .go { width:100%; padding:12px; background:#1e2a78; color:#fff; border:0; border-radius:8px; font-size:16px; font-weight:600; cursor:pointer; }
+  .lg .go:disabled { opacity:.6; }
+  #lg-msg { min-height:20px; margin:10px 0 0; color:#b91c1c; font-size:14px; }
+  .hm { max-width:900px; margin:0 auto; padding:22px 18px 50px; }
+  .hm-hi { font-size:22px; color:#1a1a2e; margin:0 0 4px; }
+  #cont { display:none; margin-top:14px; background:#1e2a78; color:#fff; text-decoration:none; padding:11px 18px; border-radius:10px; font-weight:600; font-size:14px; }
+  .grp { margin-top:26px; }
+  .grp h2 { font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:#64748b; margin:0 0 10px; border-bottom:1px solid #e2e8f0; padding-bottom:6px; }
+  .hcs { display:grid; grid-template-columns:1fr; gap:14px; }
+  @media (min-width:640px) { .hcs { grid-template-columns:1fr 1fr; } }
+  .hc { display:flex; gap:14px; background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:16px; text-decoration:none; color:inherit; box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .hc:hover, .hc:focus-visible { border-color:#1e2a78; box-shadow:0 4px 14px rgba(30,42,120,.14); }
+  .hc .ic { font-size:28px; line-height:1.1; }
+  .hc h3 { margin:0 0 4px; font-size:16px; color:#1e2a78; }
+  .hc p { margin:0; font-size:13px; color:#475569; line-height:1.45; }
+  .hc .prog { font-size:12px; color:#374151; margin-top:8px; min-height:16px; }
+  .tl { color:inherit; opacity:.6; font-size:12px; }
+</style>
 </head>
 <body>
 <div class="ptk-banner-spacer"></div>
-<div class="ptk-banner"><a href="index.html" aria-label="PTE Nepal - back to homepage"><img src="logo.jpg" alt="PTE Nepal" onerror="document.documentElement.classList.add('ptk-nobanner')"></a></div>
+<div class="ptk-banner"><a href="index.html" aria-label="PTE Nepal - home"><img src="logo.jpg" alt="PTE Nepal" onerror="document.documentElement.classList.add('ptk-nobanner')"></a></div>
 
-
-<header class="site-header">
-  <div class="inner">
+<div id="login-view">
+  <form class="lg" id="lg-form" autocomplete="on">
+    <img src="logo.jpg" alt="PTE Nepal" onerror="this.style.display='none'">
     <h1>PTE Practice Toolkit</h1>
-  </div>
-</header>
+    <input id="lg-u" name="username" placeholder="Username" aria-label="Username" autocomplete="username" autocapitalize="off" required>
+    <div class="pw"><input id="lg-p" name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required><button type="button" class="eye" id="lg-eye" aria-label="Show password" aria-pressed="false">👁</button></div>
+    <button type="submit" class="go" id="lg-go">Log in</button>
+    <p id="lg-msg" role="alert"></p>
+    <a class="tl" href="teacher.html">Teacher login</a>
+  </form>
+</div>
 
-<main>
-  <div class="hero">
-    <h2>Practice tools for PTE Speaking &amp; Writing</h2>
-    <p>Pick a tool below to start practicing. Log in with the username and password your teacher gave you, and your progress is saved in your account.</p>
-  </div>
+<div id="home-view">
+  <header class="site-header"><div class="inner"><h1>PTE Practice Toolkit</h1></div></header>
+  <main class="hm">
+    <p class="hm-hi">Hi, <b id="hm-name"></b></p>
+    <a id="cont" href="#"></a>
 
-  <div id="home-auth" style="text-align:center;margin:0 0 18px;font-size:14px"></div>
+    <section class="grp"><h2>Writing</h2><div class="hcs">
+      <a class="hc" href="practice-choose.html"><span class="ic">✍️</span><div><h3>Essay Practice</h3><p>Full timed essays or one segment at a time, with AI feedback.</p><div class="prog" data-tool="essay"></div></div></a>
+      <a class="hc" href="summarize-text.html"><span class="ic">📝</span><div><h3>Summarize Written Text</h3><p>Summarise a passage in one sentence on a real-test screen.</p><div class="prog" data-tool="swt"></div></div></a>
+    </div></section>
 
-  <div class="card-grid">
+    <section class="grp"><h2>Speaking</h2><div class="hcs">
+      <a class="hc" href="describe-image.html"><span class="ic">🖼️</span><div><h3>Describe Image</h3><p>Build your answer from sentence starters for every image type.</p><div class="prog" data-tool="di"></div></div></a>
+    </div></section>
 
-    <div class="card">
-      <div class="icon">🖼️</div>
-      <h3>Describe Image</h3>
-      <p>Build custom templates for any image type using drag-and-drop sentence starters, plus a guide for describing normal photos.</p>
-      <div class="prog" data-tool="di"></div>
-      <a class="btn" href="describe-image.html">Open Tool</a>
-    </div>
-
-    <div class="card">
-      <div class="icon">📚</div>
-      <h3>Collocation Practice</h3>
-      <p>480+ PTE-relevant collocations across List, Flashcards, Quiz, Meaning Quiz, and Passage Fill-in-the-Blanks modes.</p>
-      <div class="prog" data-tool="coll"></div>
-      <a class="btn" href="collocations.html">Open Tool</a>
-    </div>
-
-    <div class="card">
-      <div class="icon">✍️</div>
-      <h3>Essay Writing Guide</h3>
-      <p>One master template that adapts to all four PTE essay types, with a full worked example and step-by-step instructions.</p>
-      <a class="btn" href="essay-guide.html">Open Guide</a>
-    </div>
-
-    <div class="card">
-      <div class="icon">🎯</div>
-      <h3>Essay Practice</h3>
-      <p>Write a timed essay in a real-test layout, then get AI feedback and an estimated score based on the master template.</p>
-      <div class="prog" data-tool="essay"></div>
-      <a class="btn" href="practice-choose.html">Open Tool</a>
-    </div>
-
-    <div class="card">
-      <div class="icon">📝</div>
-      <h3>Summarize Written Text</h3>
-      <p>Practice the sentence-stitching technique with your teacher's passages, live word-count feedback, and an AI check of your method.</p>
-      <div class="prog" data-tool="swt"></div>
-      <a class="btn" href="summarize-text.html">Open Tool</a>
-    </div>
-
-    <div class="card coming-soon">
-      <div class="icon">➕</div>
-      <h3>More Tools Coming Soon</h3>
-      <p>New practice tools will appear here as they're built.</p>
-      <span class="btn">Coming Soon</span>
-    </div>
-
-  </div>
-</main>
-
-<footer class="site-footer">
-  PTE Practice Toolkit — built for classroom use · <a href="teacher.html" style="color:inherit;opacity:.7">Teacher login</a>
-</footer>
+    <section class="grp"><h2>Vocabulary</h2><div class="hcs">
+      <a class="hc" href="collocations.html"><span class="ic">📚</span><div><h3>Collocations</h3><p>Lists, flashcards, quizzes and passage fill-in-the-blanks.</p><div class="prog" data-tool="coll"></div></div></a>
+    </div></section>
+  </main>
+  <footer class="site-footer">PTE Practice Toolkit — built for classroom use · <a href="teacher.html" style="color:inherit;opacity:.7">Teacher login</a></footer>
+</div>
 
 <div class="ptk-watermark">Made by Parikshit</div>
 <script src="ptk-auth.js"></script>
 <script>
-/* login-aware homepage: greeting + a one-line progress summary on each tool card */
+/* One login page for the whole site. After logging in, a visitor who came from a shared link goes where they meant to. */
 (function () {
-  var esc = window.escHtml;
+  var $ = function (id) { return document.getElementById(id); };
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
   function line(tool, text) { var el = document.querySelector('.prog[data-tool="' + tool + '"]'); if (el) el.innerHTML = text; }
   function summarize() {
     var P = function (u) { return PTK.api(u).then(function (r) { return (r.ok && r.data.attempts) || []; }).catch(function () { return []; }); };
@@ -104,37 +105,44 @@
       line('coll', a.length ? '<b>' + a.length + '</b> session' + (a.length > 1 ? 's' : '') + ' · latest <b>' + p(a[0]) + '%</b> · best <b>' + Math.max.apply(null, a.map(p)) + '%</b>' : 'No results yet');
     });
   }
-  function greet(me) {
-    var box = document.getElementById('home-auth');
-    box.innerHTML = 'Hi, <b>' + esc(me.name) + '</b> · <a id="home-out" style="color:#1e2a78;cursor:pointer;text-decoration:underline">Log out</a>';
-    document.getElementById('home-out').onclick = PTK.logout;
+
+  function nextPage() {   // only pages of this site may be a destination
+    var n = new URLSearchParams(location.search).get('next') || '';
+    return /^[A-Za-z0-9_-]+\.html([?#].*)?$/.test(n) && !/^index\.html/.test(n) ? n : '';
+  }
+  function showLogin() {
+    document.body.className = 'login';
+    $('lg-u').value = store.get('ptk_user') || '';
+    ($('lg-u').value ? $('lg-p') : $('lg-u')).focus();
+  }
+  function showHome(me) {
+    document.body.className = 'home';
+    PTKNav.mount();
+    $('hm-name').textContent = me.name;
+    var last = store.get('ptk_last');
+    if (last && PTKNav.tools[last]) { var c = $('cont'); c.href = last; c.textContent = '▶ Continue where you left off: ' + PTKNav.tools[last]; c.style.display = 'inline-block'; }
     summarize();
   }
-  function loggedOut() {
-    document.getElementById('home-auth').innerHTML = '<button class="btn" id="home-in" style="cursor:pointer">Log in</button><div style="font-size:12px;color:#6b7280;margin-top:6px">The Essay Guide is open to everyone. The practice tools need a login.</div>';
-    document.getElementById('home-in').onclick = function () { PTK.loginCard(function (me) { greet(me); }, { closable: true }); };
-    document.querySelectorAll('.prog').forEach(function (el) { el.textContent = '🔒 Login required'; el.style.opacity = '.7'; });
-  }
-  PTK.me().then(function (me) { if (me) greet(me); else loggedOut(); });
-})();
-</script>
-<style>.prog{font-size:12px;color:#374151;margin:6px 0 10px;min-height:16px}</style>
-<script>
-/* hide banner on scroll down, show on scroll up */
-(function () {
-  var banner = document.querySelector('.ptk-banner');
-  if (!banner) return;
-  var lastY = window.pageYOffset || 0, TOL = 8;
-  window.addEventListener('scroll', function () {
-    var y = window.pageYOffset || document.documentElement.scrollTop || 0;
-    if (y <= 0) { banner.classList.remove('ptk-hidden'); lastY = 0; return; }
-    var d = y - lastY;
-    if (Math.abs(d) < TOL) return;
-    var maxY = document.documentElement.scrollHeight - window.innerHeight;
-    if (d < 0 && y >= maxY - 1) { lastY = y; return; }   /* ignore bottom bounce */
-    if (d > 0) banner.classList.add('ptk-hidden'); else banner.classList.remove('ptk-hidden');
-    lastY = y;
-  }, { passive: true });
+  function enter(me) { var n = nextPage(); if (n) location.replace(n); else showHome(me); }
+
+  $('lg-eye').onclick = function () {
+    var p = $('lg-p'), showIt = p.type === 'password';
+    p.type = showIt ? 'text' : 'password'; this.setAttribute('aria-pressed', showIt ? 'true' : 'false'); this.setAttribute('aria-label', showIt ? 'Hide password' : 'Show password');
+  };
+  $('lg-form').addEventListener('submit', function (e) {
+    e.preventDefault(); $('lg-msg').textContent = ''; $('lg-go').disabled = true;
+    fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: $('lg-u').value, password: $('lg-p').value }) })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (x) {
+        $('lg-go').disabled = false;
+        if (!x.ok) { $('lg-msg').textContent = x.d.error || 'Login failed'; return; }
+        store.set('ptk_token', x.d.token); store.set('ptk_name', x.d.name); store.set('ptk_user', x.d.username || $('lg-u').value);
+        $('lg-p').value = ''; enter(x.d);
+      })
+      .catch(function () { $('lg-go').disabled = false; $('lg-msg').textContent = 'Could not reach the server.'; });
+  });
+
+  PTK.me().then(function (me) { if (me) enter(me); else showLogin(); });
 })();
 </script>
 </body>

@@ -33,32 +33,16 @@
         .then(function (r) { if (!r.ok) { store.del('ptk_token'); return null; } return r.json(); })
         .catch(function () { return null; });
     },
-    logout: function () { store.del('ptk_token'); store.del('ptk_name'); location.reload(); },
+    logout: function () { store.del('ptk_token'); store.del('ptk_name'); location.href = 'index.html'; },
     bar: function (me) {
       var el = document.getElementById('ptk-userbar');
       if (!el) { el = document.createElement('div'); el.id = 'ptk-userbar'; var m = document.querySelector('main') || document.body; m.insertBefore(el, m.firstChild); }
       el.innerHTML = 'Signed in as <b>' + esc(me.name) + '</b> <a id="ptk-logout">Log out</a>';
       document.getElementById('ptk-logout').onclick = PTK.logout;
     },
-    loginCard: function (onReady) {
-      var o = document.createElement('div'); o.id = 'ptk-login';
-      o.innerHTML = '<div class="card"><h3>Student Login</h3><input id="ptk-u" placeholder="Username" autocomplete="username" autocapitalize="off">' +
-        '<input id="ptk-p" type="password" placeholder="Password" autocomplete="current-password"><button id="ptk-go">Login</button>' +
-        '<p class="m" id="ptk-m"></p><p class="h">Your teacher gives you your username and password.</p></div>';
-      document.body.appendChild(o);
-      var go = function () {
-        document.getElementById('ptk-m').textContent = '';
-        fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('ptk-u').value, password: document.getElementById('ptk-p').value }) })
-          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
-          .then(function (x) {
-            if (!x.ok) { document.getElementById('ptk-m').textContent = x.d.error || 'Login failed'; return; }
-            store.set('ptk_token', x.d.token); store.set('ptk_name', x.d.name);
-            o.remove(); PTK.bar(x.d); onReady(x.d);
-          })
-          .catch(function () { document.getElementById('ptk-m').textContent = 'Could not reach the server.'; });
-      };
-      document.getElementById('ptk-go').onclick = go;
-      document.getElementById('ptk-p').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+    loginCard: function () {   // there is only one login page: go there, then come back
+      var page = location.pathname.split('/').pop() || 'index.html';
+      location.replace('index.html' + (page === 'index.html' ? '' : '?next=' + encodeURIComponent(page + location.search + location.hash)));
     },
     // Call this on a tool page: shows the login card if needed, then runs onReady(user)
     start: function (onReady) {
