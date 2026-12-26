@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script src="ptk-nav.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Study Guide</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.gd{max-width:760px;margin:0 auto;padding:18px 18px 60px;font-family:Arial,sans-serif;line-height:1.65;font-size:15px}
+.gd h2{font-size:18px;color:#1e2a78;margin:24px 0 6px}.gd ul{margin:6px 0 6px 20px;padding:0}
+.gd .go{display:inline-block;margin-top:20px;background:#1e2a78;color:#fff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:600}
+</style>
+</head>
+<body>
+<header class="site-header"><div class="inner"><h1 id="t">Study Guide</h1><a class="back-link" href="index.html">← Back to Toolkit</a></div></header>
+<div class="gd"><div id="body">Loading...</div><a class="go" id="go" href="index.html">Practise this now</a></div>
+<div class="ptk-watermark">Made by Parikshit</div>
+<script src="drill-common.js"></script>
+<script>
+const topic = new URLSearchParams(location.search).get('topic') === 'pos' ? 'pos' : 'sva';
+document.getElementById('t').textContent = PTKDrill.titles[topic] + ' – Guide';
+document.getElementById('go').href = 'drills.html?topic=' + topic;
+PTKDrill.load().then(b => { document.getElementById('body').innerHTML = PTKDrill.guideHtml(b.guides[topic]); }).catch(() => { document.getElementById('body').textContent = 'Could not load the guide. Please reload.'; });
+</script>
+</body>
+</html>

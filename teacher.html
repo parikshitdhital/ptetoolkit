@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<script>document.documentElement.style.visibility = 'hidden';</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Teacher Panel</title>
 <link rel="stylesheet" href="style.css">
@@ -38,17 +39,9 @@
 <header class="site-header"><div class="inner"><h1>Teacher Panel</h1><a class="back-link" href="index.html">← Back to Toolkit</a></div></header>
 <div class="tp">
 
-  <div id="login">
-    <h2 style="margin-top:0">Teacher Login</h2>
-    <input id="lu" placeholder="Username" autocapitalize="off" autocomplete="username">
-    <input type="password" id="pw" placeholder="Password" autocomplete="current-password">
-    <button id="loginBtn" style="width:100%">Login</button>
-    <div class="msg" id="loginMsg"></div>
-  </div>
-
   <div id="panel">
-    <div class="bar"><b id="who"></b><button class="out" id="logout">Logout</button></div>
-    <div><button class="tab on" data-t="t-essay">Essay</button><button class="tab" data-t="t-di">Describe Image</button><button class="tab" data-t="t-swt">Summarize Text</button><button class="tab" data-t="t-coll">Collocations</button><button class="tab" data-t="t-acc">Accounts</button></div>
+    <div class="bar"><b id="who"></b><span><a class="out" id="tools" href="index.html?home=1" style="margin-right:14px;font-size:14px">Open student tools</a><button class="out" id="logout">Log out</button></span></div>
+    <div><button class="tab on" data-t="t-essay">Essay</button><button class="tab" data-t="t-di">Describe Image</button><button class="tab" data-t="t-swt">Summarize Text</button><button class="tab" data-t="t-coll">Collocations</button><button class="tab" data-t="t-drill">Reading drills</button><button class="tab" data-t="t-acc">Accounts</button></div>
 
     <div class="pane" id="t-essay">
       <h2>Add essay questions</h2>
@@ -138,6 +131,33 @@
       <div id="coll-list"></div>
     </div>
 
+    <div class="pane" id="t-drill" style="display:none">
+      <h2>Reading drill questions</h2>
+      <select id="dq-topic"><option value="sva">Subject–Verb Agreement</option><option value="pos">Parts of Speech</option></select>
+      <select id="dq-kind" style="margin-top:8px"><option value="q">Questions</option><option value="p">Exam paragraphs</option></select>
+      <select id="dq-flevel" style="margin-top:8px"><option value="">All levels</option><option value="1">Easy</option><option value="2">Medium</option><option value="3">Hard</option></select>
+      <h2 style="margin-top:18px" id="dq-head">Add a question</h2>
+      <p class="hint" id="dq-help"></p>
+      <select id="dq-level"><option value="1">Easy</option><option value="2">Medium</option><option value="3">Hard</option></select>
+      <select id="dq-cat" style="margin-top:8px"></select>
+      <textarea id="dq-text" style="margin-top:8px;min-height:70px"></textarea>
+      <input id="dq-options" style="margin-top:8px" placeholder="Options with the CORRECT one first, e.g. is/are">
+      <input id="dq-extra" style="margin-top:8px">
+      <button id="dq-save">Add</button>
+      <button class="out" id="dq-cancel" style="display:none;margin-left:6px">Cancel edit</button>
+      <div class="msg" id="dq-msg"></div>
+      <h2>List (<span id="dq-count">0</span>)</h2>
+      <div id="dq-list"></div>
+      <button class="out" id="dq-more" style="display:none;margin-top:8px">Show more</button>
+
+      <h2 style="margin-top:30px">Study guide</h2>
+      <p class="hint">Edits the guide of the topic chosen above. Use "## " for a heading, "- " for a bullet and **two stars** for bold.</p>
+      <textarea id="dg-text" style="min-height:320px"></textarea>
+      <button id="dg-save">Save guide</button>
+      <button class="out" id="dg-reset" style="margin-left:6px">Restore the built-in guide</button>
+      <div class="msg" id="dg-msg"></div>
+    </div>
+
     <div class="pane" id="t-acc" style="display:none">
       <div id="ownerOnly">
         <h2>Create an account</h2>
@@ -156,40 +176,43 @@
   </div>
 </div>
 <script src="fbview.js"></script>
+<script src="drill-common.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-let auth = null;  // { owner:true, pass } or { role:'teacher', token, name }
-const isOwner = () => !!(auth && auth.owner);
-const hdr = () => isOwner() ? { 'x-teacher-password': auth.pass } : { Authorization: 'Bearer ' + auth.token };
+let auth = null;  // { token, name, role } - the same login as the rest of the site
+const isOwner = () => !!(auth && auth.role === 'owner');
+const hdr = () => ({ Authorization: 'Bearer ' + (auth ? auth.token : '') });
 const J = { 'Content-Type': 'application/json' };
 function say(el, t, ok) { $(el).textContent = t; $(el).style.color = ok ? '#15803d' : '#b91c1c'; }
 const fmt = iso => iso ? new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'never';
 
-/* ---------- login ---------- */
-async function login(user, pass, silent) {
-  user = (user || '').trim().toLowerCase();
+/* ---------- who is here? (there is one login page: index.html) ---------- */
+const leave = () => location.replace('index.html');
+function forget() { try { ['ptk_token', 'ptk_name', 'ptk_role', 'ptk_last'].forEach(k => localStorage.removeItem(k)); sessionStorage.removeItem('ptk_in'); } catch (e) {} }
+async function enter() {
+  let token = null; try { token = localStorage.getItem('ptk_token'); } catch (e) {}
+  if (!token) return leave();
+  let me = null;
   try {
-    if (!user) {  // owner
-      const r = await fetch('/api/questions?auth=1', { headers: { 'x-teacher-password': pass } });
-      if (!r.ok) { if (!silent) { const d = await r.json().catch(() => ({})); say('loginMsg', r.status === 401 ? 'Wrong password.' : (d.error || 'Server problem (error ' + r.status + ').'), false); } return; }
-      auth = { owner: true, pass };
-    } else {  // staff teacher
-      const r = await fetch('/api/login', { method: 'POST', headers: J, body: JSON.stringify({ username: user, password: pass }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { if (!silent) say('loginMsg', d.error || 'Login failed.', false); return; }
-      if (d.role !== 'teacher') { if (!silent) say('loginMsg', 'This is not a teacher account.', false); return; }
-      auth = { role: 'teacher', token: d.token, name: d.name };
-    }
-  } catch (e) { if (!silent) say('loginMsg', 'Could not reach the server.', false); return; }
-  try { sessionStorage.setItem('tauth', JSON.stringify(auth)); } catch (e) {}
-  $('login').style.display = 'none'; $('panel').style.display = 'block';
-  $('who').textContent = isOwner() ? 'Logged in as Owner' : 'Logged in as ' + auth.name + ' (staff teacher)';
+    const r = await fetch('/api/login', { headers: { Authorization: 'Bearer ' + token } });
+    if (r.status === 401) { forget(); return leave(); }
+    if (r.ok) me = await r.json();
+  } catch (e) {}
+  if (!me) { document.documentElement.style.visibility = ''; $('who').textContent = 'Could not reach the server. Please reload the page.'; $('panel').style.display = 'block'; return; }
+  if (me.role !== 'owner' && me.role !== 'teacher') return leave();   // students never see this page
+  auth = { token, name: me.name, role: me.role };
+  try { localStorage.setItem('ptk_role', me.role); sessionStorage.setItem('ptk_in', '1'); } catch (e) {}
+  $('who').textContent = isOwner() ? 'Admin control panel' : 'Teacher panel · ' + auth.name;
   $('ownerOnly').style.display = isOwner() ? 'block' : 'none';
-  loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadSWTT(); loadColl();
+  if (!isOwner()) {   // staff teachers: only the students' progress
+    document.querySelectorAll('button.tab').forEach(t => { t.style.display = 'none'; t.classList.remove('on'); });
+    document.querySelectorAll('.pane').forEach(p => { p.style.display = p.id === 't-acc' ? 'block' : 'none'; });
+    $('scount').parentElement.firstChild.textContent = 'Students (';
+  }
+  $('panel').style.display = 'block'; document.documentElement.style.visibility = '';
+  if (isOwner()) { loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadSWTT(); loadColl(); loadDrill(); } else loadStudents();
 }
-$('loginBtn').onclick = () => login($('lu').value, $('pw').value, false);
-$('pw').addEventListener('keydown', e => { if (e.key === 'Enter') login($('lu').value, $('pw').value, false); });
-$('logout').onclick = () => { try { sessionStorage.removeItem('tauth'); } catch (e) {} location.reload(); };
+$('logout').onclick = () => { forget(); location.href = 'index.html'; };
 
 /* ---------- questions ---------- */
 function renderQ(qs) {
@@ -562,6 +585,85 @@ $('swtt-importbtn').onclick = async () => {
   } catch (e) { say('swtt-msg', e.message, false); }
 };
 
+/* ---------- Reading drills: questions, exam paragraphs and study guides ---------- */
+let dqBank = null, dqEdit = null, dqShown = 30;
+async function loadDrill() {
+  try { dqBank = await PTKDrill.load(); } catch (e) { say('dq-msg', 'Could not load the question bank. Is drill-seed.json uploaded?', false); return; }
+  dqForm(); dqList(); dgFill();
+}
+const dqT = () => $('dq-topic').value, dqK = () => $('dq-kind').value;
+function dqForm() {
+  dqEdit = null; const q = dqK() === 'q', sva = dqT() === 'sva';
+  $('dq-head').textContent = q ? 'Add a question' : 'Add an exam paragraph';
+  $('dq-help').textContent = q ? 'Write the sentence with ___ where the answer goes.' : 'Write a paragraph and put each blank like {is/are}, correct word first. Easy: 3 blanks, Medium: 4, Hard: 5 or 6.';
+  $('dq-cat').innerHTML = dqBank.cats[dqT()].map(c => '<option value="' + c.id + '">' + escHtml(c.name) + '</option>').join('');
+  $('dq-cat').style.display = $('dq-options').style.display = $('dq-extra').style.display = q ? '' : 'none';
+  $('dq-extra').placeholder = sva ? 'The true subject, copied exactly from the sentence' : 'Short clue (optional), e.g. after "the"';
+  $('dq-text').value = $('dq-options').value = $('dq-extra').value = '';
+  $('dq-save').textContent = 'Add'; $('dq-cancel').style.display = 'none';
+}
+function dqList() {
+  const f = $('dq-flevel').value;
+  const all = (dqK() === 'q' ? dqBank.items : dqBank.passages).filter(x => x.topic === dqT() && (!f || +x.level === +f)).sort((a, b) => (b.cid ? 1 : 0) - (a.cid ? 1 : 0));
+  $('dq-count').textContent = all.length; $('dq-list').innerHTML = ''; $('dq-more').style.display = all.length > dqShown ? '' : 'none';
+  all.slice(0, dqShown).forEach(x => {
+    const row = document.createElement('div'); row.className = 'q';
+    const info = document.createElement('div'); info.innerHTML = '<span></span><br><small></small>';
+    info.querySelector('span').textContent = x.text;
+    info.querySelector('small').textContent = PTKDrill.levels[x.level - 1] + (x.cat ? ' · ' + ((dqBank.cats[x.topic].find(c => c.id === x.cat) || {}).name || x.cat) : '') + (x.options ? ' · ' + x.options : '') + (x.cid ? ' · your version' : '');
+    const box = document.createElement('div'); box.style.cssText = 'display:flex;gap:6px';
+    const mk = (t, cls, fn) => { const b = document.createElement('button'); b.textContent = t; b.className = cls; b.style.margin = 0; b.onclick = fn; box.append(b); };
+    mk('Edit', 'out', () => {
+      dqEdit = x; $('dq-level').value = x.level; if (x.cat) $('dq-cat').value = x.cat; $('dq-text').value = x.text; $('dq-options').value = x.options || ''; $('dq-extra').value = (dqT() === 'sva' ? x.subject : x.note) || '';
+      $('dq-save').textContent = 'Save changes'; $('dq-cancel').style.display = 'inline-block'; $('dq-head').scrollIntoView({ behavior: 'smooth' });
+    });
+    mk('Delete', 'del', async () => {
+      if (!confirm('Delete this ' + (dqK() === 'q' ? 'question' : 'paragraph') + '?')) return;
+      try {
+        const builtIn = !x.cid || x.ref;   // a built-in one is hidden; your own is removed
+        if (x.cid) await ccall('DELETE', null, '?tool=drill&id=' + encodeURIComponent(x.cid));
+        if (builtIn) await ccall('POST', { tool: 'drill', item: { topic: x.topic, kind: dqK(), level: x.level, text: 'removed', ref: x.ref || x.id, off: '1' } });
+        await loadDrill(); say('dq-msg', 'Deleted.', true);
+      } catch (e) { say('dq-msg', e.message, false); }
+    });
+    row.append(info, box); $('dq-list').append(row);
+  });
+}
+function dqProblem(it) {
+  const distinct = o => o.length > 1 && o.every(Boolean) && new Set(o.map(s => s.trim().toLowerCase())).size === o.length;
+  if (it.kind === 'p') { const b = it.text.match(/\{[^}]*\}/g) || []; return b.length && b.every(x => distinct(x.slice(1, -1).split('/'))) ? '' : 'Put each blank like {correct/wrong}.'; }
+  if (it.text.split('___').length !== 2) return 'The sentence needs exactly one ___ (three underscores).';
+  if (!distinct(it.options.split('/'))) return 'Give at least two different options separated by /, correct one first.';
+  if (it.topic === 'sva' && (!it.subject || !it.text.includes(it.subject))) return 'The subject must be copied exactly from the sentence.';
+  return '';
+}
+$('dq-save').onclick = async () => {
+  const sva = dqT() === 'sva', q = dqK() === 'q';
+  const item = { topic: dqT(), kind: dqK(), level: $('dq-level').value, cat: q ? $('dq-cat').value : '', text: $('dq-text').value.trim(), options: q ? $('dq-options').value.trim() : '', subject: q && sva ? $('dq-extra').value.trim() : '', note: q && !sva ? $('dq-extra').value.trim() : '' };
+  const bad = dqProblem(item); if (bad) return say('dq-msg', bad, false);
+  try {
+    if (dqEdit && dqEdit.cid) await ccall('PUT', { tool: 'drill', id: dqEdit.cid, item: Object.assign(item, { ref: dqEdit.ref || '' }) });
+    else await ccall('POST', { tool: 'drill', item: Object.assign(item, { ref: dqEdit ? dqEdit.id : '' }) });
+    const was = !!dqEdit; await loadDrill(); say('dq-msg', was ? 'Changes saved.' : 'Added.', true);
+  } catch (e) { say('dq-msg', e.message, false); }
+};
+function dgFill() { $('dg-text').value = dqBank.guides[dqT()] || ''; }
+$('dg-save').onclick = async () => {
+  const item = { topic: dqT(), text: $('dg-text').value }, id = dqBank.ownGuide[dqT()];
+  try { if (id) await ccall('PUT', { tool: 'guide', id, item }); else await ccall('POST', { tool: 'guide', item }); await loadDrill(); say('dg-msg', 'Guide saved. Students see it now.', true); }
+  catch (e) { say('dg-msg', e.message, false); }
+};
+$('dg-reset').onclick = async () => {
+  const id = dqBank.ownGuide[dqT()]; if (!id) return say('dg-msg', 'This is already the built-in guide.', true);
+  if (!confirm('Replace your edited guide with the built-in one?')) return;
+  try { await ccall('DELETE', null, '?tool=guide&id=' + encodeURIComponent(id)); await loadDrill(); say('dg-msg', 'Built-in guide restored.', true); } catch (e) { say('dg-msg', e.message, false); }
+};
+$('dq-topic').onchange = () => { dqShown = 30; dqForm(); dqList(); dgFill(); };
+$('dq-kind').onchange = () => { dqShown = 30; dqForm(); dqList(); };
+$('dq-flevel').onchange = () => { dqShown = 30; dqList(); };
+$('dq-cancel').onclick = dqForm;
+$('dq-more').onclick = () => { dqShown += 40; dqList(); };
+
 /* ---------- collocations (added to the built-in list on the Collocations page) ---------- */
 const COLL_CATS = ['Adjective + Noun', 'Verb + Noun', 'Adverb + Adjective', 'Noun + Noun', 'Verb + Preposition', 'Fixed Academic Phrases'];  // same order as collocations.html
 let collEditId = null;
@@ -607,7 +709,7 @@ $('coll-save').onclick = async () => {
 };
 
 /* ---------- other tools' progress, shown under a student's history ---------- */
-const PROGRESS_TOOLS = [['swt', 'Summarize Written Text'], ['di', 'Describe Image'], ['coll', 'Collocations']];
+const PROGRESS_TOOLS = [['swt', 'Summarize Written Text'], ['di', 'Describe Image'], ['coll', 'Collocations'], ['drill', 'Reading drills']];
 async function showProgress(s, box) {
   for (const [tool, label] of PROGRESS_TOOLS) {
     const r = await fetch('/api/progress?tool=' + tool + '&username=' + encodeURIComponent(s.username), { headers: hdr() });
@@ -622,7 +724,7 @@ async function showProgress(s, box) {
       const row = document.createElement('div'); row.className = 'q'; row.style.marginTop = '8px';
       const info = document.createElement('div');
       info.innerHTML = '<small></small><br><span></span>';
-      info.querySelector('small').textContent = fmt(a.date) + ' · ' + (a.passage || a.mode || '') + (a.words ? ' · ' + a.words + ' words' : '') + (tool === 'swt' && a.fb ? ' · AI score ' + a.score + '/9' : '') + (a.status === 'pending' ? ' · ⏳ waiting for AI check' : '');
+      info.querySelector('small').textContent = fmt(a.date) + ' · ' + (a.passage || a.mode || '') + (a.words ? ' · ' + a.words + ' words' : '') + (a.topic ? ' · ' + (a.topic === 'pos' ? 'Parts of Speech' : 'Subject–Verb') + ' · ' + ['', 'Easy', 'Medium', 'Hard'][a.level] : '') + (tool === 'swt' && a.fb ? ' · AI score ' + a.score + '/9' : '') + (a.status === 'pending' ? ' · ⏳ waiting for AI check' : '');
       info.querySelector('span').textContent = a.text || (a.score != null ? a.score + ' / ' + a.total : '');
       row.append(info);
       if (isOwner()) { const b = document.createElement('button'); b.className = 'del'; b.textContent = 'Delete'; b.onclick = async () => { if (confirm('Delete this record?')) { await fetch('/api/progress?tool=' + tool + '&id=' + encodeURIComponent(a.id) + '&username=' + encodeURIComponent(s.username), { method: 'DELETE', headers: hdr() }); showHist(s); } }; row.append(b); }
@@ -631,12 +733,8 @@ async function showProgress(s, box) {
   }
 }
 
-/* ---------- remember login for this tab ---------- */
-try {
-  const saved = JSON.parse(sessionStorage.getItem('tauth') || 'null');
-  if (saved && saved.owner) login('', saved.pass, true);
-  else if (saved && saved.token) { auth = saved; fetch('/api/questions?auth=1', { headers: hdr() }).then(r => { if (r.ok) { $('login').style.display = 'none'; $('panel').style.display = 'block'; $('who').textContent = 'Logged in as ' + auth.name + ' (staff teacher)'; $('ownerOnly').style.display = 'none'; loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadSWTT(); loadColl(); } else auth = null; }); }
-} catch (e) {}
+/* ---------- start ---------- */
+enter();
 </script>
 </body>
 </html>

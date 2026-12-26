@@ -11,10 +11,10 @@
   var page = location.pathname.split('/').pop() || 'index.html';
   var isHome = page === 'index.html';
   // tools that "Continue where you left off" can return to
-  var TOOLS = { 'practice.html': 'Full essay practice', 'segments.html': 'Essay segment practice', 'summarize-text.html': 'Summarize Written Text', 'describe-image.html': 'Describe Image', 'collocations.html': 'Collocations' };
+  var TOOLS = { 'practice.html': 'Full essay practice', 'segments.html': 'Essay segment practice', 'summarize-text.html': 'Summarize Written Text', 'describe-image.html': 'Describe Image', 'collocations.html': 'Collocations', 'drills.html?topic=sva': 'Subject–Verb Agreement', 'drills.html?topic=pos': 'Parts of Speech' };
   var leaving = false;
   function show() { if (!leaving) root.style.visibility = ''; }
-  function forget() { store.del('ptk_token'); store.del('ptk_name'); }
+  function forget() { store.del('ptk_token'); store.del('ptk_name'); store.del('ptk_role'); try { sessionStorage.removeItem('ptk_in'); } catch (e) {} }
   function toLogin() {
     leaving = true; root.style.visibility = 'hidden';
     location.replace('index.html?next=' + encodeURIComponent(page + location.search + location.hash));
@@ -32,7 +32,8 @@
       if (r.status === 401) { forget(); toLogin(); return; }
       show();
     }).catch(function () { clearTimeout(safety); show(); });
-    if (TOOLS[page]) store.set('ptk_last', page);
+    var here = TOOLS[page + location.search] ? page + location.search : page;
+    if (TOOLS[here]) store.set('ptk_last', here);
     window.addEventListener('pageshow', function (e) { if (e.persisted && !store.get('ptk_token')) toLogin(); });   // "Back" after logging out
 
     // login expiring in the middle of a session
@@ -98,11 +99,17 @@
     var btn = document.createElement('button'); btn.type = 'button'; btn.id = 'ptk-menu-btn';
     btn.setAttribute('aria-label', 'Open menu'); btn.setAttribute('aria-expanded', 'false'); btn.innerHTML = '<span></span><span></span><span></span>';
     banner.insertBefore(btn, banner.firstChild);
-    var on = function (p) { return page === p ? ' class="on" aria-current="page"' : ''; };
+    var role = store.get('ptk_role'), staff = role === 'owner' || role === 'teacher';
+    var home = staff ? 'index.html?home=1' : 'index.html';
+    var logo = banner.querySelector('a'); if (logo) logo.setAttribute('href', home);
+    var on = function (p) { return (page === p || page + location.search === p) ? ' class="on" aria-current="page"' : ''; };
     var layer = document.createElement('div'); layer.id = 'ptk-drawer-layer';
     layer.innerHTML = '<div id="ptk-drawer-back"></div><nav id="ptk-drawer" aria-label="Main menu"><div class="dh"><span id="ptk-drawer-name">Menu</span><button type="button" id="ptk-drawer-x" aria-label="Close menu">&times;</button></div>' +
-      '<a href="index.html"' + on('index.html') + '>Home</a>' +
+      '<a href="' + home + '"' + on('index.html') + '>Home</a>' +
+      (staff ? '<a href="teacher.html">Teacher Panel</a>' : '') +
       '<div class="sec">Guides</div><a href="essay-guide.html"' + on('essay-guide.html') + '>Essay Writing Guide</a>' +
+      '<a href="guide.html?topic=sva"' + on('guide.html?topic=sva') + '>Subject–Verb Agreement Guide</a>' +
+      '<a href="guide.html?topic=pos"' + on('guide.html?topic=pos') + '>Parts of Speech Guide</a>' +
       '<div class="sec">My account</div><a href="history.html"' + on('history.html') + '>My History</a>' +
       '<button type="button" class="lo" id="ptk-nav-logout">Log out</button></nav>';
     document.body.appendChild(layer);

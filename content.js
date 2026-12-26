@@ -9,6 +9,21 @@ const TOOLS = {
     text:    { max: 300, required: true, line: true },
     example: { max: 600, line: true },
   },
+  // Reading drills: the owner's own questions (kind q) and exam paragraphs (kind p).
+  // ref = id of a built-in one that this replaces; off = 1 hides that built-in one.
+  drill: {
+    topic:   { max: 3,    required: true },
+    kind:    { max: 1,    required: true },
+    level:   { int: [1, 3], required: true },
+    cat:     { max: 20 },
+    text:    { max: 1200, required: true, line: true },
+    options: { max: 200,  line: true },
+    subject: { max: 120,  line: true },
+    note:    { max: 120,  line: true },
+    ref:     { max: 40 },
+    off:     { max: 1 },
+  },
+  guide: { topic: { max: 3, required: true }, text: { max: 20000, required: true } },   // the owner's edited study guides
   // Collocations added by teachers (they are shown together with the built-in ones).
   // cat = index of the type in the Collocations page's CATS list (0-5)
   coll: {
@@ -19,7 +34,7 @@ const TOOLS = {
     meaning: { max: 150, required: true, line: true },
   },
 };
-const LIMITS = { swt: 300, coll: 500, swtt: 30 };
+const LIMITS = { swt: 300, coll: 500, swtt: 30, drill: 800, guide: 4 };
 const REQ_MSG = { coll: 'Please fill in every field and choose a type.' };
 const key = t => 'pte:content:' + t;
 

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script src="ptk-nav.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reading Drills</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.dr{max-width:720px;margin:0 auto;padding:16px 16px 70px;font-family:Arial,sans-serif;color:#111}
+.lv{display:flex;border:1.5px solid #1e2a78;border-radius:10px;overflow:hidden;margin:6px 0 16px}
+.lv button{flex:1;border:0;background:#fff;color:#1e2a78;padding:11px;font-size:15px;font-weight:600;cursor:pointer}
+.lv button[aria-pressed=true]{background:#1e2a78;color:#fff}
+.md{display:block;width:100%;text-align:left;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:15px 16px;margin:10px 0;cursor:pointer;font:inherit}
+.md:hover{border-color:#1e2a78}.md b{display:block;color:#1e2a78;font-size:16px}.md span{font-size:13px;color:#555}
+.box{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px;margin:10px 0}
+.sent{font-size:18px;line-height:2.1}
+.tok{border:1px dashed #cbd5e1;background:#fff;border-radius:6px;padding:3px 7px;margin:2px;font:inherit;cursor:pointer}
+.tok:disabled{cursor:default;color:inherit;border-color:transparent}
+.subj{background:#bbf7d0;border-radius:4px;padding:1px 3px}.dim{color:#9ca3af}.wd{background:#fde68a;border-radius:4px;padding:1px 4px}
+.opt{display:block;width:100%;text-align:left;margin:8px 0;padding:12px 14px;border:1.5px solid #cbd5e1;background:#fff;border-radius:10px;font-size:16px;cursor:pointer}
+.opt.good{border-color:#16a34a;background:#f0fdf4}.opt.bad{border-color:#dc2626;background:#fef2f2}
+.fb1{background:#f8fafc;border-left:4px solid #6366f1;padding:10px 14px;margin:10px 0;font-size:14px;line-height:1.55}
+.btn{background:#1e2a78;color:#fff;border:0;border-radius:8px;padding:12px 22px;font-size:15px;cursor:pointer;margin:6px 8px 0 0}
+.btn.sec{background:#fff;color:#1e2a78;border:1.5px solid #1e2a78}
+.top{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:#555}
+.back{background:none;border:0;color:#1e2a78;cursor:pointer;padding:0;font-size:14px}
+.ex{font-size:17px;line-height:2.6}.ex select{font-size:15px;padding:5px;border-radius:6px;border:1.5px solid #94a3b8;max-width:100%}
+.ex select.good{border-color:#16a34a;background:#f0fdf4}.ex select.bad{border-color:#dc2626;background:#fef2f2}
+.ans{font-size:13px;color:#15803d;font-weight:700}
+select.fc{padding:8px;border-radius:8px;border:1px solid #cbd5e1;font-size:14px;max-width:100%}
+.sm{font-size:13px;color:#555}
+</style>
+</head>
+<body>
+<header class="site-header"><div class="inner"><h1 id="t">Reading Drills</h1><a class="back-link" href="index.html">← Back to Toolkit</a></div></header>
+<div class="dr"><div id="v">Loading...</div></div>
+<div class="ptk-watermark">Made by Parikshit</div>
+<script src="ptk-auth.js"></script>
+<script src="drill-common.js"></script>
+<script>
+const topic = new URLSearchParams(location.search).get('topic') === 'pos' ? 'pos' : 'sva';
+const esc = PTKDrill.esc, $ = id => document.getElementById(id);
+const MODES = topic === 'sva' ? [
+  ['spot', 'Spot the subject', 'Tap the real subject, then choose the verb.'],
+  ['trap', 'Trap by trap', 'Practise one trap at a time.'],
+  ['exam', 'Exam mode', 'A paragraph with drop-down blanks, like the real test.']
+] : [
+  ['name', 'Name the word', 'What part of speech is the highlighted word?'],
+  ['gap', 'What fits the gap?', 'Decide the type of word before seeing any words.'],
+  ['form', 'Right word form', 'Choose success, successful, successfully...'],
+  ['exam', 'Exam mode', 'A paragraph with drop-down blanks, like the real test.']
+];
+const MAIN = ['noun', 'verb', 'adjective', 'adverb'], N = 10, SECS = [0, 90, 75];
+let bank, history = [], level = 1, focus = '', S = null, timer = null;
+try { level = Math.min(3, Math.max(1, +localStorage.getItem('ptk_level') || 1)); } catch (e) {}
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const catOf = id => bank.cats[topic].find(c => c.id === id) || { id, name: id, rule: '' };
+const pool = () => bank.items.filter(x => x.topic === topic && +x.level === level && (mode() !== 'form' || MAIN.includes(x.cat)));
+let cur = 'menu';
+const mode = () => cur;
+
+/* ---------- menu ---------- */
+function stats() {
+  const by = {}, lv = [[0, 0], [0, 0], [0, 0]];
+  history.filter(h => h.topic === topic).forEach(h => {
+    if (lv[h.level - 1]) { lv[h.level - 1][0] += +h.score || 0; lv[h.level - 1][1] += +h.total || 0; }
+    String(h.cats || '').split(';').forEach(p => { const m = /^(\w+):(\d+)\/(\d+)$/.exec(p); if (m) { const c = by[m[1]] || (by[m[1]] = [0, 0]); c[0] += +m[2]; c[1] += +m[3]; } });
+  });
+  const weak = Object.keys(by).filter(k => by[k][1] >= 3 && by[k][0] / by[k][1] < 0.8).sort((a, b) => by[a][0] / by[a][1] - by[b][0] / by[b][1]).slice(0, 3);
+  return { lv, weak, by };
+}
+function menu() {
+  clearInterval(timer); cur = 'menu'; S = null;
+  const s = stats();
+  $('v').innerHTML = '<div class="sm">Level</div><div class="lv">' + PTKDrill.levels.map((n, i) => '<button data-l="' + (i + 1) + '" aria-pressed="' + (level === i + 1) + '">' + n + '</button>').join('') + '</div>' +
+    MODES.map(m => '<button class="md" data-m="' + m[0] + '"><b>' + m[1] + ' ›</b><span>' + m[2] + '</span></button>').join('') +
+    '<div class="box"><b>My progress</b><div class="sm">' + (PTKDrill.levels.map((n, i) => s.lv[i][1] ? n + ' ' + Math.round(100 * s.lv[i][0] / s.lv[i][1]) + '%' : '').filter(Boolean).join(' · ') || 'Nothing saved yet.') + '</div>' +
+    (s.weak.length ? '<div style="margin-top:10px"><b>My weak areas</b><div class="sm">' + s.weak.map(k => esc(catOf(k).name) + ' (' + s.by[k][0] + '/' + s.by[k][1] + ')').join(' · ') + '</div><button class="btn" id="weak">Practise my weak areas</button></div>' : '') +
+    '</div><p><a href="guide.html?topic=' + topic + '">Read the guide</a></p>';
+  document.querySelectorAll('.lv button').forEach(b => b.onclick = () => { level = +b.dataset.l; try { localStorage.setItem('ptk_level', level); } catch (e) {} menu(); });
+  document.querySelectorAll('.md').forEach(b => b.onclick = () => { focus = ''; start(b.dataset.m); });
+  if ($('weak')) $('weak').onclick = () => { focus = s.weak.join(','); start(topic === 'sva' ? 'trap' : 'form'); };
+}
+
+/* ---------- a round of questions ---------- */
+function start(m) {
+  cur = m; clearInterval(timer);
+  if (m === 'exam') return exam();
+  let list = pool();
+  if (focus) { const f = focus.split(','); const some = list.filter(x => f.includes(x.cat)); if (some.length) list = some; }
+  S = { q: shuffle(list).slice(0, N), i: 0, score: 0, cats: {} };
+  ask();
+}
+function header() {
+  const cats = bank.cats[topic].filter(c => pool().some(x => x.cat === c.id));
+  return '<div class="top"><button class="back" id="bk">← Drill menu</button><span>' + PTKDrill.levels[level - 1] + (S ? ' · ' + (S.i + 1) + ' / ' + S.q.length : '') + '</span></div>' +
+    (cur !== 'exam' ? '<div style="margin:8px 0">Focus: <select class="fc" id="fc"><option value="">All</option>' + (focus.includes(',') ? '<option value="' + focus + '" selected>My weak areas</option>' : '') + cats.map(c => '<option value="' + c.id + '"' + (focus === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></div>' : '');
+}
+function wire() { $('bk').onclick = menu; if ($('fc')) $('fc').onchange = () => { focus = $('fc').value; start(cur); }; }
+const answerOf = q => q.options.split('/')[0];
+function sentence(q, fill, reveal) {   // fill: HTML for the gap; reveal: show the subject and grey out the distracting words
+  const t = q.text, gap = t.indexOf('___'), f = fill || '<b>_____</b>';
+  if (reveal && q.subject) {
+    const a = t.indexOf(q.subject), b = a + q.subject.length;
+    if (a >= 0 && b <= gap) return esc(t.slice(0, a)) + '<span class="subj">' + esc(q.subject) + '</span><span class="dim">' + esc(t.slice(b, gap)) + '</span>' + f + esc(t.slice(gap + 3));
+    if (a >= gap + 3) return esc(t.slice(0, gap)) + f + esc(t.slice(gap + 3, a)) + '<span class="subj">' + esc(q.subject) + '</span>' + esc(t.slice(b));
+  }
+  return esc(t.slice(0, gap)) + f + esc(t.slice(gap + 3));
+}
+function ask() {
+  const q = S.q[S.i];
+  if (!q) { $('v').innerHTML = header() + '<div class="box">There are no questions here yet. Try another level or focus.</div>'; return wire(); }
+  $('v').innerHTML = header() + '<div class="box"><div class="sm" id="ins"></div><div class="sent" id="st"></div></div><div id="op"></div><div id="fb"></div>'; wire();
+  if (cur === 'spot') return spot(q);
+  let opts, right;
+  if (cur === 'name' || cur === 'gap') {
+    right = q.cat;
+    const others = MAIN.includes(q.cat) ? MAIN.filter(c => c !== q.cat) : shuffle(bank.cats.pos.map(c => c.id).filter(c => c !== q.cat)).slice(0, 3);
+    opts = shuffle([q.cat, ...others]).map(c => [c, catOf(c).name]);
+    $('ins').textContent = cur === 'name' ? 'What part of speech is the highlighted word?' : 'Which kind of word fits the gap?';
+    $('st').innerHTML = sentence(q, cur === 'name' ? '<span class="wd">' + esc(answerOf(q)) + '</span>' : '');
+  } else {
+    right = answerOf(q); opts = shuffle(q.options.split('/')).map(o => [o, o]);
+    $('ins').textContent = 'Choose the word that fits.'; $('st').innerHTML = sentence(q);
+  }
+  options(q, opts, right, true);
+}
+function options(q, opts, right, counts) {
+  $('op').innerHTML = '';
+  opts.forEach(([v, label]) => {
+    const b = document.createElement('button'); b.className = 'opt'; b.dataset.v = v; b.textContent = label;
+    b.onclick = () => {
+      const ok = v === right;
+      $('op').querySelectorAll('.opt').forEach(x => { x.disabled = true; if (x.dataset.v === right) x.classList.add('good'); });
+      if (!ok) b.classList.add('bad');
+      done(q, ok && counts !== false);
+    };
+    $('op').append(b);
+  });
+}
+function spot(q) {
+  $('ins').textContent = 'Step 1: tap the real subject of the missing verb.';
+  const t = q.text, a = t.indexOf(q.subject || ''), b = a + String(q.subject || '').length;
+  $('st').innerHTML = ''; let pos = 0;
+  t.split(' ').forEach(w => {
+    const s = pos, e = s + w.length; pos = e + 1;
+    if (w.includes('___')) { const x = document.createElement('b'); x.textContent = w.replace('___', '_____') + ' '; $('st').append(x); return; }
+    const btn = document.createElement('button'); btn.className = 'tok'; btn.textContent = w;
+    btn.onclick = () => {
+      const found = !!q.subject && s < b && e > a;
+      $('st').innerHTML = sentence(q, '', true);
+      $('ins').innerHTML = (found ? '<b style="color:#15803d">Yes, that is the subject.</b>' : '<b>The subject is highlighted in green.</b>') + ' Step 2: choose the verb.';
+      options(q, shuffle(q.options.split('/')).map(o => [o, o]), answerOf(q), found);
+    };
+    $('st').append(btn, ' ');
+  });
+}
+function done(q, ok) {
+  const c = S.cats[q.cat] || (S.cats[q.cat] = [0, 0]); c[1]++; if (ok) { c[0]++; S.score++; }
+  const k = catOf(q.cat);
+  $('st').innerHTML = sentence(q, '<span class="wd">' + esc(answerOf(q)) + '</span>', topic === 'sva');
+  $('fb').innerHTML = '<div class="fb1">' + (ok ? '<b style="color:#15803d">Correct.</b> ' : '<b>Look again.</b> ') + '<b>' + esc(k.name) + ':</b> ' + esc(k.rule) + (q.note ? '<br>Clue: ' + esc(q.note) : '') + '</div><button class="btn" id="nx">' + (S.i + 1 < S.q.length ? 'Next' : 'See my score') + '</button>';
+  $('nx').onclick = () => { S.i++; if (S.i < S.q.length) ask(); else finish(S.score, S.q.length, S.cats); };
+}
+
+/* ---------- exam mode ---------- */
+function exam() {
+  const all = bank.passages.filter(p => p.topic === topic && +p.level === level);
+  S = null;
+  if (!all.length) { $('v').innerHTML = header() + '<div class="box">There are no paragraphs at this level yet.</div>'; return wire(); }
+  const p = shuffle(all)[0], right = [];
+  const html = esc(p.text).replace(/\{([^}]*)\}/g, (m, g) => { const o = g.split('/'); right.push(o[0]); return '<select data-i="' + (right.length - 1) + '"><option value="">▼ choose</option>' + shuffle(o).map(x => '<option>' + x + '</option>').join('') + '</select>'; });
+  $('v').innerHTML = header() + '<div class="top" style="margin-top:8px"><span>Choose the best word for each blank.</span><b id="clk"></b></div><div class="box ex">' + html + '</div><button class="btn" id="ck">Check answers</button><div id="fb"></div>'; wire();
+  const check = () => {
+    clearInterval(timer); if ($('ck').disabled) return; $('ck').disabled = true; let n = 0;
+    document.querySelectorAll('.ex select').forEach(s => {
+      const r = esc(right[+s.dataset.i]), ok = esc(s.value) === r; s.disabled = true; s.classList.add(ok ? 'good' : 'bad'); if (ok) n++;
+      else s.insertAdjacentHTML('afterend', ' <span class="ans">' + r + '</span>');
+    });
+    finish(n, right.length, {}, true);
+  };
+  $('ck').onclick = check;
+  const secs = SECS[level - 1];
+  if (secs) {
+    const end = Date.now() + secs * 1000;
+    const tick = () => { if (!$('clk')) return clearInterval(timer); const l = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $('clk').textContent = 'Time ' + Math.floor(l / 60) + ':' + String(l % 60).padStart(2, '0'); if (!l) check(); };
+    tick(); timer = setInterval(tick, 500);
+  }
+}
+
+/* ---------- score, saving, level suggestion ---------- */
+async function finish(score, total, cats, inPage) {
+  const rec = { topic, mode: cur, level, score, total, cats: Object.keys(cats).map(k => k + ':' + cats[k][0] + '/' + cats[k][1]).join(';') };
+  const recent = [rec, ...history.filter(h => h.topic === topic && +h.level === level)].slice(0, 3);
+  const up = level < 3 && recent.length === 3 && recent.every(h => h.total && h.score / h.total >= 0.8);
+  history.unshift(rec);
+  const html = '<div class="box"><div style="font-size:30px;font-weight:700;color:#1e2a78">' + score + ' / ' + total + '</div>' + (up ? '<p>Three strong rounds. You are ready for <b>' + PTKDrill.levels[level] + '</b> if you like.</p>' : '') + '<div id="save" class="sm">Saving...</div><button class="btn" id="ag">Again</button><button class="btn sec" id="mn">Drill menu</button></div>';
+  if (inPage) $('fb').innerHTML = html; else $('v').innerHTML = html;
+  $('ag').onclick = () => start(cur); $('mn').onclick = menu;
+  let ok = false; try { ok = (await PTK.api('/api/progress', { method: 'POST', body: JSON.stringify({ tool: 'drill', data: rec }) })).ok; } catch (e) {}
+  if ($('save')) $('save').textContent = ok ? 'Saved to your account.' : 'Could not save this score (check your connection).';
+}
+
+document.getElementById('t').textContent = PTKDrill.titles[topic];
+document.title = PTKDrill.titles[topic];
+Promise.all([PTKDrill.load(), PTK.api('/api/progress?tool=drill').catch(() => ({}))]).then(([b, r]) => { bank = b; history = (r.data && r.data.attempts) || []; menu(); })
+  .catch(() => { $('v').textContent = 'Could not load the questions. Please reload the page.'; });
+</script>
+</body>
+</html>

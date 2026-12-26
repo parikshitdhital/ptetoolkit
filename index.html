@@ -47,11 +47,10 @@
   <form class="lg" id="lg-form" autocomplete="on">
     <img src="logo.jpg" alt="PTE Nepal" onerror="this.style.display='none'">
     <h1>PTE Practice Toolkit</h1>
-    <input id="lg-u" name="username" placeholder="Username" aria-label="Username" autocomplete="username" autocapitalize="off" required>
+    <input id="lg-u" name="username" placeholder="Username" aria-label="Username" autocomplete="username" autocapitalize="off">
     <div class="pw"><input id="lg-p" name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required><button type="button" class="eye" id="lg-eye" aria-label="Show password" aria-pressed="false">👁</button></div>
     <button type="submit" class="go" id="lg-go">Log in</button>
     <p id="lg-msg" role="alert"></p>
-    <a class="tl" href="teacher.html">Teacher login</a>
   </form>
 </div>
 
@@ -70,11 +69,13 @@
       <a class="hc" href="describe-image.html"><span class="ic">🖼️</span><div><h3>Describe Image</h3><p>Build your answer from sentence starters for every image type.</p><div class="prog" data-tool="di"></div></div></a>
     </div></section>
 
-    <section class="grp"><h2>Vocabulary</h2><div class="hcs">
+    <section class="grp"><h2>Reading</h2><div class="hcs">
       <a class="hc" href="collocations.html"><span class="ic">📚</span><div><h3>Collocations</h3><p>Lists, flashcards, quizzes and passage fill-in-the-blanks.</p><div class="prog" data-tool="coll"></div></div></a>
+      <a class="hc" href="drills.html?topic=sva"><span class="ic">🔗</span><div><h3>Subject–Verb Agreement</h3><p>See through the traps and pick the right verb.</p><div class="prog" data-tool="sva"></div></div></a>
+      <a class="hc" href="drills.html?topic=pos"><span class="ic">🧩</span><div><h3>Parts of Speech</h3><p>Find the type and form of word that fits a blank.</p><div class="prog" data-tool="pos"></div></div></a>
     </div></section>
   </main>
-  <footer class="site-footer">PTE Practice Toolkit — built for classroom use · <a href="teacher.html" style="color:inherit;opacity:.7">Teacher login</a></footer>
+  <footer class="site-footer">PTE Practice Toolkit — built for classroom use</footer>
 </div>
 
 <div class="ptk-watermark">Made by Parikshit</div>
@@ -110,6 +111,16 @@
     var n = new URLSearchParams(location.search).get('next') || '';
     return /^[A-Za-z0-9_-]+\.html([?#].*)?$/.test(n) && !/^index\.html/.test(n) ? n : '';
   }
+  function drillSummary() {
+    PTK.api('/api/progress?tool=drill').then(function (r) {
+      var a = (r.data && r.data.attempts) || [];
+      ['sva', 'pos'].forEach(function (t) {
+        var list = a.filter(function (x) { return x.topic === t; }), s = 0, n = 0;
+        list.forEach(function (x) { s += +x.score || 0; n += +x.total || 0; });
+        line(t, n ? '<b>' + list.length + '</b> round' + (list.length > 1 ? 's' : '') + ' · <b>' + Math.round(100 * s / n) + '%</b> correct' : 'No results yet');
+      });
+    }).catch(function () {});
+  }
   function showLogin() {
     document.body.className = 'login';
     $('lg-u').value = store.get('ptk_user') || '';
@@ -121,9 +132,18 @@
     $('hm-name').textContent = me.name;
     var last = store.get('ptk_last');
     if (last && PTKNav.tools[last]) { var c = $('cont'); c.href = last; c.textContent = '▶ Continue where you left off: ' + PTKNav.tools[last]; c.style.display = 'inline-block'; }
-    summarize();
+    summarize(); drillSummary();
   }
-  function enter(me) { var n = nextPage(); if (n) location.replace(n); else showHome(me); }
+  function enter(me) {
+    var staff = me.role === 'owner' || me.role === 'teacher';
+    store.set('ptk_role', me.role || 'student');
+    var n = nextPage(); if (n) { location.replace(n); return; }
+    // admin and staff land on their panel when they arrive; "Home" and "Open student tools" keep them here
+    var here = false; try { here = !!sessionStorage.getItem('ptk_in'); } catch (e) {}
+    if (staff && !here && !/[?&]home=1/.test(location.search)) { location.replace('teacher.html'); return; }
+    try { sessionStorage.setItem('ptk_in', '1'); } catch (e) {}
+    showHome(me);
+  }
 
   $('lg-eye').onclick = function () {
     var p = $('lg-p'), showIt = p.type === 'password';
@@ -136,7 +156,8 @@
       .then(function (x) {
         $('lg-go').disabled = false;
         if (!x.ok) { $('lg-msg').textContent = x.d.error || 'Login failed'; return; }
-        store.set('ptk_token', x.d.token); store.set('ptk_name', x.d.name); store.set('ptk_user', x.d.username || $('lg-u').value);
+        store.set('ptk_token', x.d.token); store.set('ptk_name', x.d.name); store.set('ptk_user', x.d.role === 'owner' ? '' : (x.d.username || $('lg-u').value));
+        try { sessionStorage.removeItem('ptk_in'); } catch (er) {}
         $('lg-p').value = ''; enter(x.d);
       })
       .catch(function () { $('lg-go').disabled = false; $('lg-msg').textContent = 'Could not reach the server.'; });
