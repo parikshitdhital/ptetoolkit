@@ -135,14 +135,12 @@ module.exports = async (req, res) => {
     const actor = await L.getActor(req, redis);
     if (!actor) return res.status(401).json({ error: 'Please log in again.', login: true });
 
-    if (req.method === 'POST' && actor.role === 'owner') return res.status(400).json({ error: 'Please log in with a student or teacher account to practise.' });
-
     // Whose practice? Owner/teachers may look at a student's (?username=), everyone else sees only their own
     let username;
-    if (L.canManageContent(actor) && req.query && req.query.username) username = L.cleanUsername(req.query.username);
-    else if (actor.role === 'owner') return res.status(400).json({ error: 'Choose a student first.' });
+    if (L.canViewStudents(actor) && req.query && req.query.username) username = L.cleanUsername(req.query.username);
     else username = actor.username;
     if (!username) return res.status(400).json({ error: 'Bad username' });
+    if (req.method !== 'GET' && username !== actor.username && actor.role !== 'owner') return res.status(403).json({ error: 'Staff teachers can only view a student\'s records.' });
     const key = 'pte:seg:' + username;
     const q = req.query || {};
 
@@ -165,7 +163,6 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true });
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-    if (actor.role === 'owner') return res.status(400).json({ error: 'Please log in with a student or teacher account to practise.' });
 
     const body = req.body || {};
     let drill = String(body.drill || ''), question = s(body.question, 2000), questionId = s(body.questionId, 60), fields = {}, existing = null;

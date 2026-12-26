@@ -5,6 +5,7 @@ const TOOLS = {
   swt:  { passageId: ['s', 60], passage: ['s', 120], text: ['s', 1500], words: ['n'] },
   di:   { imageId: ['s', 60], text: ['s', 2500], words: ['n'] },
   coll: { mode: ['s', 40], score: ['n'], total: ['n'], note: ['s', 300] },
+  drill: { topic: ['s', 4], mode: ['s', 20], level: ['n'], score: ['n'], total: ['n'], cats: ['s', 600] },
 };
 const MAX_KEEP = 300;
 const key = (t, u) => 'pte:prog:' + t + ':' + u;
@@ -29,10 +30,10 @@ module.exports = async (req, res) => {
 
     // Whose records? Owner/teachers can look at a student's (?username=); everyone else only their own.
     let username;
-    if (L.canManageContent(actor) && req.query.username) username = L.cleanUsername(req.query.username);
-    else if (actor.role === 'owner') return res.status(400).json({ error: 'Choose a student first.' });
+    if (L.canViewStudents(actor) && req.query.username) username = L.cleanUsername(req.query.username);
     else username = actor.username;
     if (!username) return res.status(400).json({ error: 'Bad username' });
+    if (req.method !== 'GET' && username !== actor.username && actor.role !== 'owner') return res.status(403).json({ error: 'Staff teachers can only view a student\'s records.' });
     const k = key(tool, username);
 
     if (req.method === 'GET') {

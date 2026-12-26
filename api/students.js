@@ -7,7 +7,7 @@ module.exports = async (req, res) => {
     if (!process.env.TEACHER_PASSWORD) return res.status(500).json({ error: 'TEACHER_PASSWORD is not set in Vercel' });
     const redis = L.getRedis();
     const actor = await L.getActor(req, redis);
-    if (!L.canManageContent(actor)) return res.status(401).json({ error: 'Not allowed' });
+    if (!L.canViewStudents(actor)) return res.status(401).json({ error: 'Not allowed' });
     const b = req.body || {};
 
     if (req.method === 'GET') {  // owner sees everyone, staff teachers see students only
@@ -57,7 +57,7 @@ module.exports = async (req, res) => {
       if (!username) return res.status(400).json({ error: 'Bad username' });
       await redis.hdel(USERS, username);
       await redis.del('pte:hist:' + username);
-      for (const t of ['swt', 'di', 'coll']) await redis.del('pte:prog:' + t + ':' + username);
+      for (const t of ['swt', 'di', 'coll', 'drill']) await redis.del('pte:prog:' + t + ':' + username);
       return res.status(200).json({ ok: true });
     }
     return res.status(405).json({ error: 'Method not allowed' });

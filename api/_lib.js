@@ -9,7 +9,6 @@ function getRedis() {
   return new Redis({ url, token });
 }
 
-const isTeacher = req => !!process.env.TEACHER_PASSWORD && req.headers['x-teacher-password'] === process.env.TEACHER_PASSWORD;
 const secret = () => process.env.SESSION_SECRET ||
   crypto.createHash('sha256').update('ptk:' + (process.env.UPSTASH_REDIS_REST_TOKEN || '')).digest('hex');
 
@@ -35,12 +34,25 @@ function verify(t) {
   catch (e) { return null; }
 }
 
+// The owner (admin) has no account record: the password is the TEACHER_PASSWORD setting in Vercel.
+// The token carries a fingerprint of it, so changing the password logs the owner out everywhere.
+const ownerPv = () => crypto.createHmac('sha256', secret()).update('owner:' + (process.env.TEACHER_PASSWORD || '')).digest('hex').slice(0, 16);
+function checkOwnerPw(pw) {
+  const real = process.env.TEACHER_PASSWORD;
+  if (!real) return false;
+  const h = s => crypto.createHash('sha256').update(String(s)).digest();
+  return crypto.timingSafeEqual(h(pw), h(real));
+}
+const ownerToken = () => sign({ o: 1, pv: ownerPv(), exp: Date.now() + 7 * 864e5 });
+const ownerRecord = () => ({ username: 'owner', name: 'Admin', role: 'owner' });   // "owner" is a reserved username
+
 // Returns the student record if the Bearer token is valid, the account exists, and the password has not changed since
 async function getStudent(req, redis) {
   const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
   if (!m) return null;
   const p = verify(m[1]);
   if (!p) return null;
+  if (p.o) return (process.env.TEACHER_PASSWORD && p.pv === ownerPv()) ? ownerRecord() : null;
   const u = await redis.hget('pte:users', p.u);
   return (u && u.hash.slice(0, 12) === p.pv) ? u : null;
 }
@@ -50,14 +62,14 @@ function cleanUsername(s) {
   return /^[a-z0-9._-]{3,30}$/.test(s) ? s : null;
 }
 
-// Who is calling? Owner (TEACHER_PASSWORD header) or a logged-in account with a role ('student' by default)
+// Who is calling? The owner or a logged-in account with a role ('student' by default)
 async function getActor(req, redis) {
-  if (isTeacher(req)) return { role: 'owner', username: 'owner', name: 'Owner' };
   const u = await getStudent(req, redis);
   return u ? { role: u.role || 'student', username: u.username, name: u.name } : null;
 }
 const isOwner = a => !!a && a.role === 'owner';
-const canManageContent = a => !!a && (a.role === 'owner' || a.role === 'teacher');
+const canManageContent = a => isOwner(a);                                                // only the owner edits content
+const canViewStudents = a => !!a && (a.role === 'owner' || a.role === 'teacher');     // staff teachers may look, not change
 
 // Save a record at the top of a student's list, or replace an existing one (same id) when re-submitting
 async function putRecord(redis, key, rec, replaceId, cap) {
@@ -73,4 +85,4 @@ async function findRecord(redis, key, id) {
   return ((await redis.lrange(key, 0, -1)) || []).find(x => x.id === id) || null;
 }
 
-module.exports = { putRecord, findRecord, getRedis, isTeacher, hashPw, checkPw, sign, verify, getStudent, cleanUsername, getActor, isOwner, canManageContent };
+module.exports = { putRecord, findRecord, getRedis, checkOwnerPw, ownerToken, hashPw, checkPw, sign, verify, getStudent, cleanUsername, getActor, isOwner, canManageContent, canViewStudents };
