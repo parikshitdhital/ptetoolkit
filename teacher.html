@@ -41,7 +41,7 @@
 
   <div id="panel">
     <div class="bar"><b id="who"></b><span><a class="out" id="tools" href="index.html?home=1" style="margin-right:14px;font-size:14px">Open student tools</a><button class="out" id="logout">Log out</button></span></div>
-    <div><button class="tab on" data-t="t-essay">Essay</button><button class="tab" data-t="t-di">Describe Image</button><button class="tab" data-t="t-swt">Summarize Text</button><button class="tab" data-t="t-coll">Collocations</button><button class="tab" data-t="t-drill">Reading drills</button><button class="tab" data-t="t-acc">Accounts</button></div>
+    <div><button class="tab on" data-t="t-essay">Essay</button><button class="tab" data-t="t-di">Describe Image</button><button class="tab" data-t="t-swt">Summarize Text</button><button class="tab" data-t="t-coll">Collocations</button><button class="tab" data-t="t-drill">Reading drills</button><button class="tab" data-t="t-guide">Guides</button><button class="tab" data-t="t-acc">Accounts</button></div>
 
     <div class="pane" id="t-essay">
       <h2>Add essay questions</h2>
@@ -150,13 +150,10 @@
       <div id="dq-list"></div>
       <button class="out" id="dq-more" style="display:none;margin-top:8px">Show more</button>
 
-      <h2 style="margin-top:30px">Study guide</h2>
-      <p class="hint">Edits the guide of the topic chosen above. Use "## " for a heading, "- " for a bullet and **two stars** for bold.</p>
-      <textarea id="dg-text" style="min-height:320px"></textarea>
-      <button id="dg-save">Save guide</button>
-      <button class="out" id="dg-reset" style="margin-left:6px">Restore the built-in guide</button>
-      <div class="msg" id="dg-msg"></div>
+
     </div>
+
+    <div class="pane" id="t-guide" style="display:none"></div>
 
     <div class="pane" id="t-acc" style="display:none">
       <div id="ownerOnly">
@@ -177,6 +174,7 @@
 </div>
 <script src="fbview.js"></script>
 <script src="drill-common.js"></script>
+<script src="guide-rich.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let auth = null;  // { token, name, role } - the same login as the rest of the site
@@ -210,7 +208,7 @@ async function enter() {
     $('scount').parentElement.firstChild.textContent = 'Students (';
   }
   $('panel').style.display = 'block'; document.documentElement.style.visibility = '';
-  if (isOwner()) { loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadSWTT(); loadColl(); loadDrill(); } else loadStudents();
+  if (isOwner()) { loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadSWTT(); loadColl(); loadDrill(); PTKGuide.editor($('t-guide'), ccall); } else loadStudents();
 }
 $('logout').onclick = () => { forget(); location.href = 'index.html'; };
 
@@ -589,7 +587,7 @@ $('swtt-importbtn').onclick = async () => {
 let dqBank = null, dqEdit = null, dqShown = 30;
 async function loadDrill() {
   try { dqBank = await PTKDrill.load(); } catch (e) { say('dq-msg', 'Could not load the question bank. Is drill-seed.json uploaded?', false); return; }
-  dqForm(); dqList(); dgFill();
+  dqForm(); dqList();
 }
 const dqT = () => $('dq-topic').value, dqK = () => $('dq-kind').value;
 function dqForm() {
@@ -647,18 +645,7 @@ $('dq-save').onclick = async () => {
     const was = !!dqEdit; await loadDrill(); say('dq-msg', was ? 'Changes saved.' : 'Added.', true);
   } catch (e) { say('dq-msg', e.message, false); }
 };
-function dgFill() { $('dg-text').value = dqBank.guides[dqT()] || ''; }
-$('dg-save').onclick = async () => {
-  const item = { topic: dqT(), text: $('dg-text').value }, id = dqBank.ownGuide[dqT()];
-  try { if (id) await ccall('PUT', { tool: 'guide', id, item }); else await ccall('POST', { tool: 'guide', item }); await loadDrill(); say('dg-msg', 'Guide saved. Students see it now.', true); }
-  catch (e) { say('dg-msg', e.message, false); }
-};
-$('dg-reset').onclick = async () => {
-  const id = dqBank.ownGuide[dqT()]; if (!id) return say('dg-msg', 'This is already the built-in guide.', true);
-  if (!confirm('Replace your edited guide with the built-in one?')) return;
-  try { await ccall('DELETE', null, '?tool=guide&id=' + encodeURIComponent(id)); await loadDrill(); say('dg-msg', 'Built-in guide restored.', true); } catch (e) { say('dg-msg', e.message, false); }
-};
-$('dq-topic').onchange = () => { dqShown = 30; dqForm(); dqList(); dgFill(); };
+$('dq-topic').onchange = () => { dqShown = 30; dqForm(); dqList(); };
 $('dq-kind').onchange = () => { dqShown = 30; dqForm(); dqList(); };
 $('dq-flevel').onchange = () => { dqShown = 30; dqList(); };
 $('dq-cancel').onclick = dqForm;

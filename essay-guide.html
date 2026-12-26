@@ -279,6 +279,15 @@
 
   </div>
 </main>
+<script src="guide-rich.js"></script>
+<script>
+/* show the owner's edited version, if there is one (otherwise the page above stays) */
+(function () {
+  var m = document.querySelector('main'); m.style.visibility = 'hidden';
+  var show = function () { m.style.visibility = ''; }; setTimeout(show, 3000);
+  PTKGuide.saved('ess').then(function (g) { if (g) m.innerHTML = PTKGuide.toHtml(g.text); }).catch(function () {}).then(show);
+})();
+</script>
 
 <footer class="site-footer">
   PTE Practice Toolkit — built for classroom use

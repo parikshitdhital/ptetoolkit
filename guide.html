@@ -17,11 +17,12 @@
 <div class="gd"><div id="body">Loading...</div><a class="go" id="go" href="index.html">Practise this now</a></div>
 <div class="ptk-watermark">Made by Parikshit</div>
 <script src="drill-common.js"></script>
+<script src="guide-rich.js"></script>
 <script>
 const topic = new URLSearchParams(location.search).get('topic') === 'pos' ? 'pos' : 'sva';
 document.getElementById('t').textContent = PTKDrill.titles[topic] + ' – Guide';
 document.getElementById('go').href = 'drills.html?topic=' + topic;
-PTKDrill.load().then(b => { document.getElementById('body').innerHTML = PTKDrill.guideHtml(b.guides[topic]); }).catch(() => { document.getElementById('body').textContent = 'Could not load the guide. Please reload.'; });
+PTKDrill.load().then(b => { document.getElementById('body').innerHTML = PTKGuide.toHtml(b.guides[topic]); }).catch(() => { document.getElementById('body').textContent = 'Could not load the guide. Please reload.'; });
 </script>
 </body>
 </html>
