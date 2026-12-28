@@ -32,9 +32,13 @@ const TOOLS = {
     cat:     { int: [0, 5], required: true },
     example: { max: 300, required: true, line: true },
     meaning: { max: 150, required: true, line: true },
+    ref:     { max: 100 },   // key of the built-in collocation this changes
+    off:     { max: 1 },     // 1 = hide that built-in one
   },
 };
-const LIMITS = { swt: 300, coll: 500, swtt: 30, drill: 800, guide: 4 };
+// Fill-in-the-blank passages: each blank is written {answer|wrong|wrong}
+TOOLS.collp = { topic: { max: 80, required: true, line: true }, text: { max: 3000, required: true, line: true }, ref: { max: 80 }, off: { max: 1 } };
+const LIMITS = { collp: 200, swt: 300, coll: 1500, swtt: 30, drill: 800, guide: 4 };
 const REQ_MSG = { coll: 'Please fill in every field and choose a type.' };
 const key = t => 'pte:content:' + t;
 
@@ -57,7 +61,7 @@ function clean(tool, input) {
   return out;
 }
 
-const isDup = (list, c) => list.some(x => String(x.stem).toLowerCase() === c.stem.toLowerCase() && String(x.answer).toLowerCase() === c.answer.toLowerCase());
+const isDup = (list, c) => !c.off && list.some(x => !x.off && String(x.stem).toLowerCase() === c.stem.toLowerCase() && String(x.answer).toLowerCase() === c.answer.toLowerCase());
 
 module.exports = async (req, res) => {
   try {
