@@ -33,6 +33,9 @@
     '.ge-bar button{margin:0!important;background:#fff;color:#111;border:1px solid #cbd5e1;border-radius:6px;padding:7px 10px;font-size:13px;cursor:pointer;min-width:34px}' +
     '.ge-bar button:hover{background:#e0e7ff}.ge-bar .sw{width:30px;min-width:30px;font-weight:700}.ge-bar .gap{width:8px}' +
     '.ge-area{border:1px solid #cbd5e1;border-top:0;border-radius:0 0 10px 10px;background:#fff;padding:14px;max-height:65vh;overflow:auto;font-size:15px;line-height:1.6;outline:none}';
+  css += '.fmt-bar{position:fixed;left:0;right:0;z-index:2147483640;background:#f8fafc;border-top:1px solid #cbd5e1;padding:4px;font-family:system-ui,sans-serif}' +
+    '.fmt-bar>div{display:flex;justify-content:center;gap:4px;padding:2px}' +
+    '.fmt-bar button{flex:1;max-width:44px;min-width:0;height:38px;margin:0!important;padding:0;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#111;font-size:15px;cursor:pointer}';
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
   /* the text a student sees before any edit */
@@ -41,6 +44,73 @@
     return PTKDrill.load().then(function (b) { return PTKDrill.guideHtml(b.builtInGuides[topic]); });
   }
   function saved(topic) { return fetch('/api/content?tool=guide').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (d) { return (d.items || []).filter(function (g) { return g.topic === topic; })[0] || null; }); }
+
+  /* ── slim emphasis banner that sits just above the keyboard (editing only) ── */
+  var SIZES = [12, 13, 15, 17, 20, 24, 28];
+  function emphasisBar(area, changed) {
+    var bar = document.createElement('div'); bar.className = 'fmt-bar'; bar.style.display = 'none';
+    var row = document.createElement('div'), dots = document.createElement('div'); dots.style.display = 'none';
+    bar.append(dots, row); document.body.appendChild(bar);
+    var range = null, pending = null, busy = false;
+    var inside = function (n) { return !!n && area.contains(n); };
+    function place() { var v = window.visualViewport; bar.style.top = ((v ? v.offsetTop + v.height : window.innerHeight) - bar.offsetHeight) + 'px'; }
+    function show() { bar.style.display = ''; place(); }
+    function restore() { area.focus({ preventScroll: true }); if (range) { var s = getSelection(); s.removeAllRanges(); s.addRange(range); } }
+    function run(c, v, css) { restore(); busy = true; document.execCommand('styleWithCSS', false, !!css); document.execCommand(c, false, v || null); busy = false; changed(); }
+    function applySize() {   // turns the browser's temporary <font size> into a real size
+      var made = [];
+      area.querySelectorAll('font[size]').forEach(function (f) {
+        var sp = document.createElement('span'); sp.style.fontSize = pending + 'px'; if (f.getAttribute('color')) sp.style.color = f.getAttribute('color');
+        while (f.firstChild) sp.appendChild(f.firstChild);
+        sp.querySelectorAll('[style]').forEach(function (n) { n.style.fontSize = ''; });
+        f.replaceWith(sp); made.push(sp);
+      });
+      return made;
+    }
+    function size(step) {
+      restore(); var sel = getSelection(); if (!sel.rangeCount) return;
+      var n = sel.anchorNode, o = sel.anchorOffset;
+      if (n.nodeType === 1 && n.childNodes[o]) n = n.childNodes[o];
+      while (!sel.isCollapsed && n.firstChild) n = n.firstChild;
+      var el = n.nodeType === 1 ? n : n.parentElement, now = pending && sel.isCollapsed ? pending : parseFloat(getComputedStyle(el).fontSize) || 15;
+      var next = step > 0 ? SIZES.filter(function (x) { return x > now + 0.5; })[0] : SIZES.filter(function (x) { return x < now - 0.5; }).pop();
+      if (!next) return;
+      pending = next; run('fontSize', '7');
+      var made = applySize();
+      if (made.length) { var r = document.createRange(); r.setStartBefore(made[0]); r.setEndAfter(made[made.length - 1]); if (made.length === 1) r.selectNodeContents(made[0]); sel.removeAllRanges(); sel.addRange(r); range = r.cloneRange(); }
+    }
+    area.addEventListener('input', function () {   // size chosen first, then typed
+      if (busy || !pending || !area.querySelector('font[size]')) return;
+      var s = getSelection(), n = s.anchorNode, o = s.anchorOffset; applySize(); if (inside(n)) s.collapse(n, o);
+    });
+    function button(to, label, title, fn, style) {
+      var b = document.createElement('button'); b.type = 'button'; b.innerHTML = label; b.title = title; b.setAttribute('aria-label', title); if (style) b.style.cssText = style;
+      b.onmousedown = function (e) { e.preventDefault(); }; b.onclick = fn; to.appendChild(b);
+    }
+    function palette(list, cmd) {
+      var open = dots.style.display === 'none' || dots.dataset.cmd !== cmd;
+      dots.innerHTML = ''; dots.dataset.cmd = cmd; dots.style.display = open ? '' : 'none';
+      list.forEach(function (c) { button(dots, '', c[1], function () { run(cmd, c[0], true); dots.style.display = 'none'; place(); }, 'border-radius:50%;width:32px;height:32px;flex:none;background:' + (c[0] === 'transparent' ? '#fff' : c[0])); if (c[0] === 'transparent') dots.lastChild.textContent = '✕'; });
+      place();
+    }
+    button(row, '<b>B</b>', 'Bold', function () { run('bold'); });
+    button(row, '<i>I</i>', 'Italic', function () { run('italic'); });
+    button(row, '<u>U</u>', 'Underline', function () { run('underline'); });
+    button(row, 'A−', 'Smaller text', function () { size(-1); });
+    button(row, 'A+', 'Bigger text', function () { size(1); });
+    button(row, 'A', 'Text colour', function () { palette([['#111111', 'Black'], ['#1d4ed8', 'Blue'], ['#dc2626', 'Red'], ['#15803d', 'Green'], ['#c2410c', 'Orange']], 'foreColor'); }, 'color:#dc2626;font-weight:700');
+    button(row, 'ab', 'Highlight', function () { palette([['#fef08a', 'Yellow'], ['#bbf7d0', 'Green'], ['#bfdbfe', 'Blue'], ['#fbcfe8', 'Pink'], ['transparent', 'No highlight']], 'hiliteColor'); }, 'background:#fef08a');
+    button(row, '⌫', 'Clear formatting', function () { pending = null; run('removeFormat'); });
+    document.addEventListener('selectionchange', function () {
+      var s = getSelection(); if (!s.rangeCount || !inside(s.anchorNode)) return;
+      var r = s.getRangeAt(0); if (range && r.collapsed && (r.startContainer !== range.startContainer || Math.abs(r.startOffset - range.startOffset) > 1)) pending = null;
+      range = r.cloneRange(); if (document.activeElement === area) show();
+    });
+    area.addEventListener('focus', show);
+    area.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== area) { bar.style.display = 'none'; dots.style.display = 'none'; } }, 200); });
+    if (window.visualViewport) { visualViewport.addEventListener('resize', place); visualViewport.addEventListener('scroll', place); }
+    window.addEventListener('scroll', place, { passive: true }); window.addEventListener('resize', place);
+  }
 
   /* ── editor ── */
   function editor(root, api) {   // api(method, body, query) talks to /api/content with the owner's login
@@ -81,6 +151,7 @@
     btn('↶', 'Undo', function () { cmd('undo'); }); btn('↷', 'Redo', function () { cmd('redo'); }); gap();
     btn('+ Section', 'Add a drop-down section', addSection); btn('Section ↑', 'Move section up', function () { move(true); }); btn('Section ↓', 'Move section down', function () { move(false); }); btn('Delete section', 'Delete section', removeSection);
     area.contentEditable = 'true';
+    emphasisBar(area, function () { dirty = true; });
     area.addEventListener('input', function () { dirty = true; });
     area.addEventListener('click', function (e) { if (e.target.closest('summary,a')) e.preventDefault(); });   // sections stay open while editing
     area.addEventListener('keydown', function (e) {

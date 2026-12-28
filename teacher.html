@@ -118,7 +118,7 @@
 
     <div class="pane" id="t-coll" style="display:none">
       <h2>Collocations</h2>
-      <p class="hint">Collocations you add here appear on the Collocations page together with the built-in ones (list, flashcards and both quizzes).</p>
+      <p class="hint">Add, edit or delete any collocation. Changes apply to the list, flashcards and both quizzes. Passages are edited at the bottom of this tab.</p>
       <input id="coll-stem" placeholder="First word (e.g. significant)" autocapitalize="off">
       <input id="coll-answer" placeholder="Second word (e.g. impact)" style="margin-top:8px" autocapitalize="off">
       <select id="coll-cat" style="margin-top:8px"></select>
@@ -127,8 +127,22 @@
       <button id="coll-save">Add collocation</button>
       <button class="out" id="coll-cancel" style="display:none;margin-left:6px">Cancel edit</button>
       <div class="msg" id="coll-msg"></div>
-      <h2>Your collocations (<span id="coll-count">0</span>)</h2>
+      <h2>Collocations (<span id="coll-count">0</span>)</h2>
+      <input id="coll-search" placeholder="Search..." autocapitalize="off">
+      <select id="coll-show" style="margin-top:8px;margin-bottom:8px"><option value="">All</option><option value="mine">Added or edited by me</option><option value="deleted">Deleted</option></select>
       <div id="coll-list"></div>
+      <button class="out" id="coll-more" style="display:none">Show more</button>
+
+      <h2 style="margin-top:30px" id="cp-head">Add a passage</h2>
+      <p class="hint">Put each correct answer in curly brackets, e.g. Schools rely {on} digital tools. Then edit the options for each blank below. A blank with no wrong options gets 3 random ones in the dropdown.</p>
+      <input id="cp-topic" placeholder="Topic (e.g. Technology)">
+      <textarea id="cp-text" placeholder="Paste the passage here..." style="margin-top:8px"></textarea>
+      <div id="cp-blanks"></div>
+      <button id="cp-save">Add passage</button>
+      <button class="out" id="cp-cancel" style="display:none;margin-left:6px">Cancel edit</button>
+      <div class="msg" id="cp-msg"></div>
+      <h2>Passages (<span id="cp-count">0</span>)</h2>
+      <div id="cp-list"></div>
     </div>
 
     <div class="pane" id="t-drill" style="display:none">
@@ -175,6 +189,7 @@
 <script src="fbview.js"></script>
 <script src="drill-common.js"></script>
 <script src="guide-rich.js"></script>
+<script src="coll-data.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let auth = null;  // { token, name, role } - the same login as the rest of the site
@@ -208,7 +223,7 @@ async function enter() {
     $('scount').parentElement.firstChild.textContent = 'Students (';
   }
   $('panel').style.display = 'block'; document.documentElement.style.visibility = '';
-  if (isOwner()) { loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadSWTT(); loadColl(); loadDrill(); PTKGuide.editor($('t-guide'), ccall); } else loadStudents();
+  if (isOwner()) { loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadSWTT(); loadColl(); loadCP(); loadDrill(); PTKGuide.editor($('t-guide'), ccall); } else loadStudents();
 }
 $('logout').onclick = () => { forget(); location.href = 'index.html'; };
 
@@ -653,46 +668,151 @@ $('dq-more').onclick = () => { dqShown += 40; dqList(); };
 
 /* ---------- collocations (added to the built-in list on the Collocations page) ---------- */
 const COLL_CATS = ['Adjective + Noun', 'Verb + Noun', 'Adverb + Adjective', 'Noun + Noun', 'Verb + Preposition', 'Fixed Academic Phrases'];  // same order as collocations.html
-let collEditId = null;
+let collEdit = null, collAll = [], collShown = 30;
 $('coll-cat').innerHTML = '<option value="">Choose type…</option>' + COLL_CATS.map((c, i) => '<option value="' + i + '">' + c + '</option>').join('');
 async function loadColl() {
-  const d = await fetch('/api/content?tool=coll').then(r => r.json()).catch(() => ({ items: [] }));
-  const items = (d.items || []).slice().sort((a, b) => (a.cat - b.cat));
-  $('coll-count').textContent = items.length;
-  $('coll-list').innerHTML = items.length ? '' : '<p class="hint">Nothing added yet. Students see the built-in collocations.</p>';
-  items.forEach(it => {
+  try {
+    const r = await fetch('/api/content?tool=coll'); if (!r.ok) throw 0;
+    collAll = mergeColl(DATA, (await r.json()).items);
+  } catch (e) { collAll = []; say('coll-msg', 'Could not load the collocations. Please reload the page.', false); }
+  collList();
+}
+function collList() {
+  const q = $('coll-search').value.trim().toLowerCase(), show = $('coll-show').value;
+  const items = collAll.filter(x => (show === 'deleted' ? x.type === 'deleted' : x.type !== 'deleted' && (show !== 'mine' || x.type !== 'built-in')) && (x.row[0] + ' ' + x.row[1]).toLowerCase().includes(q))
+    .sort((a, b) => (b.type !== 'built-in') - (a.type !== 'built-in'));
+  $('coll-count').textContent = items.length; $('coll-more').style.display = items.length > collShown ? '' : 'none';
+  $('coll-list').innerHTML = items.length ? '' : '<p class="hint">Nothing to show.</p>';
+  items.slice(0, collShown).forEach(x => {
+    const [stem, answer, cat, example, meaning] = x.row;
     const row = document.createElement('div'); row.className = 'q';
     const info = document.createElement('div');
     info.innerHTML = '<b></b><span class="badge"></span><br><small></small>';
-    info.querySelector('b').textContent = it.stem + ' ' + it.answer;
-    info.querySelector('.badge').textContent = COLL_CATS[it.cat] || '';
-    info.querySelector('small').textContent = it.meaning + ' · ' + it.example;
-    const box = document.createElement('div'); box.style.cssText = 'display:flex;gap:6px';
+    info.querySelector('b').textContent = stem + ' ' + answer;
+    info.querySelector('.badge').textContent = COLL_CATS[cat] + (x.type === 'built-in' ? '' : ' · ' + x.type);
+    info.querySelector('small').textContent = meaning + ' · ' + example;
+    const box = document.createElement('div'); box.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end';
     const mk = (t, cls, fn) => { const b = document.createElement('button'); b.textContent = t; b.className = cls; b.style.margin = 0; b.onclick = fn; box.append(b); };
-    mk('Edit', 'out', () => {
-      collEditId = it.id; $('coll-stem').value = it.stem; $('coll-answer').value = it.answer; $('coll-cat').value = String(it.cat);
-      $('coll-example').value = it.example; $('coll-meaning').value = it.meaning;
-      $('coll-save').textContent = 'Save changes'; $('coll-cancel').style.display = 'inline-block'; $('coll-stem').scrollIntoView({ behavior: 'smooth' });
-    });
-    mk('Delete', 'del', async () => { if (confirm('Delete "' + it.stem + ' ' + it.answer + '"?')) { try { await ccall('DELETE', null, '?tool=coll&id=' + encodeURIComponent(it.id)); if (collEditId === it.id) collReset(); loadColl(); } catch (e) { say('coll-msg', e.message, false); } } });
+    if (x.type === 'deleted') mk('Restore', 'out', () => collRestore(x));
+    else {
+      mk('Edit', 'out', () => {
+        collEdit = x; $('coll-stem').value = stem; $('coll-answer').value = answer; $('coll-cat').value = String(cat);
+        $('coll-example').value = example; $('coll-meaning').value = meaning;
+        $('coll-save').textContent = 'Save changes'; $('coll-cancel').style.display = 'inline-block'; $('coll-stem').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      if (x.type === 'edited') mk('Undo edit', 'out', () => { if (confirm('Go back to the original version?')) collRestore(x); });
+      mk('Delete', 'del', () => collDelete(x));
+    }
     row.append(info, box); $('coll-list').append(row);
   });
 }
+async function collRestore(x) {
+  try { await ccall('DELETE', null, '?tool=coll&id=' + encodeURIComponent(x.it.id)); collReset(); await loadColl(); say('coll-msg', 'Restored.', true); }
+  catch (e) { say('coll-msg', e.message, false); }
+}
+async function collDelete(x) {
+  const [stem, answer, cat, example, meaning] = x.row;
+  if (!confirm('Delete "' + stem + ' ' + answer + '"?')) return;
+  try {
+    if (x.type === 'added') await ccall('DELETE', null, '?tool=coll&id=' + encodeURIComponent(x.it.id));
+    else {   // a built-in one is hidden, so it can be restored later
+      const item = { stem, answer, cat, example: example || '-', meaning: meaning || '-', ref: x.key, off: '1' };
+      if (x.it) await ccall('PUT', { tool: 'coll', id: x.it.id, item });
+      else await ccall('POST', { tool: 'coll', item });
+    }
+    collReset(); await loadColl(); say('coll-msg', 'Deleted.', true);
+  } catch (e) { say('coll-msg', e.message, false); }
+}
 function collReset(keepType) {
-  collEditId = null;
+  collEdit = null;
   ['coll-stem', 'coll-answer', 'coll-example', 'coll-meaning'].forEach(id => $(id).value = '');
   if (!keepType) $('coll-cat').value = '';
   $('coll-save').textContent = 'Add collocation'; $('coll-cancel').style.display = 'none';
 }
 $('coll-cancel').onclick = () => collReset();
+$('coll-search').oninput = $('coll-show').onchange = () => { collShown = 30; collList(); };
+$('coll-more').onclick = () => { collShown += 50; collList(); };
 $('coll-save').onclick = async () => {
   const item = { stem: $('coll-stem').value, answer: $('coll-answer').value, cat: $('coll-cat').value, example: $('coll-example').value, meaning: $('coll-meaning').value };
-  const editing = !!collEditId;
+  const x = collEdit;
+  const same = d => d.type !== 'deleted' && d !== x && d.row[0].toLowerCase() === item.stem.trim().toLowerCase() && d.row[1].toLowerCase() === item.answer.trim().toLowerCase();
+  if ((!x || item.stem !== x.row[0] || item.answer !== x.row[1]) && collAll.some(same)) return say('coll-msg', 'That collocation is already in the list.', false);
   try {
-    if (editing) await ccall('PUT', { tool: 'coll', id: collEditId, item });
+    if (x && x.type !== 'added') item.ref = x.key;
+    if (x && x.it) await ccall('PUT', { tool: 'coll', id: x.it.id, item });
     else await ccall('POST', { tool: 'coll', item });
-    say('coll-msg', editing ? 'Changes saved.' : 'Collocation added.', true); collReset(!editing); loadColl();
+    collReset(!x); await loadColl(); say('coll-msg', x ? 'Changes saved.' : 'Collocation added.', true);
   } catch (e) { say('coll-msg', e.message, false); }
+};
+
+/* ---------- fill-in-the-blank passages ---------- */
+let cpEdit = null, cpAll = [];
+const cpTokens = () => ($('cp-text').value.match(/\{[^{}]*\}/g) || []).map(t => t.slice(1, -1).split('|'));
+function cpWrite(i, parts) { let n = 0; $('cp-text').value = $('cp-text').value.replace(/\{[^{}]*\}/g, m => n++ === i ? '{' + parts.join('|') + '}' : m); }
+function cpBlanks() {   // one small editor per blank; it rewrites the {...} in the passage
+  const box = $('cp-blanks'); box.innerHTML = '';
+  cpTokens().forEach((parts, i) => {
+    const d = document.createElement('div'); d.className = 'sec'; d.style.marginTop = '8px';
+    d.innerHTML = '<b>Blank ' + (i + 1) + '</b>';
+    parts.forEach((v, j) => {
+      const r = document.createElement('div'); r.className = 'srow';
+      const inp = document.createElement('input'); inp.value = v; inp.placeholder = j ? 'Wrong option' : 'Correct answer';
+      inp.oninput = () => { parts[j] = inp.value.replace(/[{}|]/g, ''); cpWrite(i, parts); };
+      r.append(inp);
+      if (j) { const x = document.createElement('button'); x.className = 'del'; x.textContent = '✕'; x.title = 'Delete option'; x.onclick = () => { parts.splice(j, 1); cpWrite(i, parts); cpBlanks(); }; r.append(x); }
+      d.append(r);
+    });
+    const add = document.createElement('button'); add.className = 'out'; add.textContent = '+ Add wrong option'; add.style.marginTop = '8px';
+    add.onclick = () => { parts.push(''); cpWrite(i, parts); cpBlanks(); $('cp-blanks').children[i].querySelectorAll('input')[parts.length - 1].focus(); };
+    d.append(add); box.append(d);
+  });
+}
+$('cp-text').oninput = cpBlanks;
+function cpReset() { cpEdit = null; $('cp-topic').value = $('cp-text').value = ''; cpBlanks(); $('cp-head').textContent = 'Add a passage'; $('cp-save').textContent = 'Add passage'; $('cp-cancel').style.display = 'none'; }
+$('cp-cancel').onclick = cpReset;
+async function loadCP() {
+  try { const r = await fetch('/api/content?tool=collp'); if (!r.ok) throw 0; cpAll = mergePassages(PASSAGES, (await r.json()).items); }
+  catch (e) { cpAll = []; say('cp-msg', 'Could not load the passages. Is the new api/content.js uploaded?', false); }
+  $('cp-count').textContent = cpAll.filter(x => x.type !== 'deleted').length; $('cp-list').innerHTML = '';
+  cpAll.forEach(x => {
+    const row = document.createElement('div'); row.className = 'q';
+    const info = document.createElement('div'); info.innerHTML = '<b></b><span class="badge"></span><br><small></small>';
+    info.querySelector('b').textContent = x.topic; info.querySelector('.badge').textContent = x.type; info.querySelector('small').textContent = x.raw.slice(0, 100) + '…';
+    const box = document.createElement('div'); box.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end';
+    const mk = (t, cls, fn) => { const b = document.createElement('button'); b.textContent = t; b.className = cls; b.style.margin = 0; b.onclick = fn; box.append(b); };
+    if (x.type === 'deleted') mk('Restore', 'out', () => cpRemove(x, 'Restore this passage?', 'Restored.'));
+    else {
+      mk('Edit', 'out', () => { cpEdit = x; $('cp-topic').value = x.topic; $('cp-text').value = x.raw; cpBlanks(); $('cp-head').textContent = 'Edit passage'; $('cp-save').textContent = 'Save changes'; $('cp-cancel').style.display = 'inline-block'; $('cp-head').scrollIntoView({ behavior: 'smooth' }); });
+      if (x.type === 'edited') mk('Undo edit', 'out', () => cpRemove(x, 'Go back to the original version?', 'Restored.'));
+      mk('Delete', 'del', () => cpDelete(x));
+    }
+    row.append(info, box); $('cp-list').append(row);
+  });
+}
+async function cpRemove(x, ask, done) {
+  if (!confirm(ask)) return;
+  try { await ccall('DELETE', null, '?tool=collp&id=' + encodeURIComponent(x.it.id)); cpReset(); await loadCP(); say('cp-msg', done, true); }
+  catch (e) { say('cp-msg', e.message, false); }
+}
+async function cpDelete(x) {
+  if (x.type === 'added') return cpRemove(x, 'Delete this passage for good?', 'Deleted.');
+  if (!confirm('Delete this passage? You can restore it later.')) return;
+  const item = { topic: x.topic, text: x.raw, ref: x.key, off: '1' };
+  try { if (x.it) await ccall('PUT', { tool: 'collp', id: x.it.id, item }); else await ccall('POST', { tool: 'collp', item }); cpReset(); await loadCP(); say('cp-msg', 'Deleted.', true); }
+  catch (e) { say('cp-msg', e.message, false); }
+}
+$('cp-save').onclick = async () => {
+  const x = cpEdit, topic = $('cp-topic').value.trim();
+  const text = $('cp-text').value.trim().replace(/\{([^{}]*)\}/g, (m, g) => { const o = g.split('|').map(s => s.trim()); return '{' + [o[0], ...o.slice(1).filter(Boolean)].join('|') + '}'; });
+  if (!topic) return say('cp-msg', 'Give the passage a topic.', false);
+  if (!parsePassage(topic, text).blanks.length || /\{\s*[|}]/.test(text)) return say('cp-msg', 'Each blank needs a correct answer in {curly brackets}.', false);
+  if (text.length > 3000) return say('cp-msg', 'This passage is too long.', false);
+  const item = { topic, text };
+  if (x && x.type !== 'added') item.ref = x.key;
+  try {
+    if (x && x.it) await ccall('PUT', { tool: 'collp', id: x.it.id, item }); else await ccall('POST', { tool: 'collp', item });
+    cpReset(); await loadCP(); say('cp-msg', x ? 'Changes saved.' : 'Passage added.', true);
+  } catch (e) { say('cp-msg', e.message, false); }
 };
 
 /* ---------- other tools' progress, shown under a student's history ---------- */

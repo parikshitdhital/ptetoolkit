@@ -491,16 +491,18 @@ function blankMeaning(b){
 }
 
 function initPassage(idx){
-  pgIdx = idx;
+  if(!PASSAGES.length){ document.getElementById('mode-passage').innerHTML = '<div class="no-results">No passages yet.</div>'; return; }
+  pgIdx = idx < PASSAGES.length ? idx : 0;
   pgChecked = false;
   const p = PASSAGES[pgIdx];
   pgAnswers = new Array(p.blanks.length).fill(null);
   pgOptions = p.blanks.map(b=>{
+    if(b.wrongs && b.wrongs.length) return shuffle([b.answer, ...b.wrongs]);
     const sameCat = DATA.filter(x=>x[2]===b.cat && x[1]!==b.answer);
     const wrongs = shuffle(sameCat).slice(0,3).map(x=>x[1]);
     return shuffle([b.answer, ...wrongs]);
   });
-  pgBank = shuffle(p.blanks.map((b,i)=>({word:b.answer, idx:i, used:false})));
+  pgBank = shuffle(p.blanks.map(b=>b.answer).concat(p.blanks.flatMap(b=>b.wrongs||[])).map(word=>({word, used:false})));
   renderPassage();
 }
 
@@ -573,7 +575,7 @@ function renderPassage(){
   });
 
   let idx2 = 0;
-  const text = p.text.replace(/\{(\d)\}/g, () => blanksHtml[idx2++]);
+  const text = p.text.replace(/\{(\d+)\}/g, () => blanksHtml[idx2++]);
 
   let bankHtml = '';
   if(pgMode === 'drag'){
@@ -588,7 +590,7 @@ function renderPassage(){
     resultHtml = `<div class="passage-result"><strong>${correctCount} / ${p.blanks.length} correct</strong>`;
     p.blanks.forEach((b,i)=>{
       if(pgAnswers[i] !== b.answer){
-        resultHtml += `<div class="passage-result-item">✗ Blank ${i+1}: correct answer is "<strong>${b.word1} ${b.answer}</strong>" — ${blankMeaning(b)}</div>`;
+        resultHtml += `<div class="passage-result-item">✗ Blank ${i+1}: correct answer is "<strong>${b.word1 ? b.word1+' ' : ''}${b.answer}</strong>"${blankMeaning(b) ? ' — '+blankMeaning(b) : ''}</div>`;
       }
     });
     resultHtml += `</div>`;
@@ -622,23 +624,24 @@ function renderPassage(){
 }
 
 // ── COLLOCATIONS ADDED BY TEACHERS (Teacher Panel → Collocations) ──
-// They are added to the built-in list above. If this can't load, the built-in list still works.
+// Added, edited and deleted entries are applied to the built-in list. If this can't load, the built-in list still works.
 fetch('/api/content?tool=coll').then(r=>r.ok?r.json():null).then(d=>{
-  if(!d||!Array.isArray(d.items)) return;
-  let added=0;
-  d.items.forEach(it=>{
-    if(!it||!it.stem||!it.answer) return;
-    const c=parseInt(it.cat,10);
-    if(!(c>=0&&c<CATS.length)) return;
-    DATA.push([String(it.stem),String(it.answer),c,String(it.example||''),String(it.meaning||'')]);
-    added++;
-  });
-  if(!added) return;
+  if(!d||!Array.isArray(d.items)||!d.items.length) return;
+  const rows=mergeColl(DATA,d.items).filter(x=>x.type!=='deleted').map(x=>x.row);
+  DATA.length=0; DATA.push(...rows);
   document.getElementById('total-count').textContent=DATA.length+' collocations';
   if(currentMode==='list'){
     const sel=document.querySelector('#mode-list select'), q=document.getElementById('ls-search');
     renderList(sel?parseInt(sel.value):-1, q?q.value:'');
   }
+}).catch(()=>{});
+
+// ── TEACHER'S PASSAGE CHANGES ──
+fetch('/api/content?tool=collp').then(r=>r.ok?r.json():null).then(d=>{
+  if(!d||!Array.isArray(d.items)||!d.items.length) return;
+  const list=mergePassages(PASSAGES,d.items).filter(x=>x.type!=='deleted').map(x=>x.orig||parsePassage(x.topic,x.raw));
+  PASSAGES.length=0; PASSAGES.push(...list);
+  if(currentMode==='passage') initPassage(0);
 }).catch(()=>{});
 
 // ── INIT ─────────────────────────────────────

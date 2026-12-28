@@ -606,3 +606,46 @@ const PASSAGES = [
   ]
 },
 ];
+
+/* The teacher's changes on top of the built-in list. collKey identifies one built-in entry. */
+function collKey(d) { return d[0] + '|' + d[1] + '|' + d[2]; }
+function mergeColl(base, items) {
+  const changes = new Map(), added = [];
+  (items || []).forEach(it => {
+    if (!it || !it.stem || !it.answer) return;
+    const c = parseInt(it.cat, 10);
+    if (!(c >= 0 && c < CATS.length)) return;
+    const row = [String(it.stem), String(it.answer), c, String(it.example || ''), String(it.meaning || '')];
+    if (it.ref) changes.set(it.ref, { row, it }); else added.push({ row, it, type: 'added' });
+  });
+  return base.map(d => {
+    const ch = changes.get(collKey(d));
+    if (!ch) return { row: d, key: collKey(d), type: 'built-in' };
+    return { row: ch.it.off ? d : ch.row, key: collKey(d), it: ch.it, type: ch.it.off ? 'deleted' : 'edited' };
+  }).concat(added);
+}
+
+/* Passages. In the editor a blank is written {answer|wrong option|wrong option}. */
+function passageText(p) {   // a built-in passage in editor form
+  return p.text.replace(/\{(\d+)\}/g, (m, i) => '{' + p.blanks[i].answer + '}');
+}
+function parsePassage(topic, text) {
+  const blanks = [];
+  const out = String(text).replace(/"/g, '\u201d').replace(/\{([^{}]*)\}/g, (m, g) => {
+    const o = g.split('|').map(s => s.trim()), answer = o.shift();
+    if (!answer) return m;
+    blanks.push({ answer, wrongs: [...new Set(o.filter(w => w && w !== answer))] });
+    return '{' + (blanks.length - 1) + '}';
+  });
+  return { topic, text: out, blanks };
+}
+function mergePassages(base, items) {
+  const changes = new Map(), added = [];
+  (items || []).forEach(it => { if (it.ref) changes.set(it.ref, it); else added.push({ topic: it.topic, raw: it.text, it, type: 'added' }); });
+  return base.map(p => {
+    const it = changes.get(p.topic), same = { topic: p.topic, raw: passageText(p), key: p.topic, orig: p };
+    if (!it) return Object.assign(same, { type: 'built-in' });
+    if (it.off) return Object.assign(same, { it, type: 'deleted' });
+    return { topic: it.topic, raw: it.text, key: p.topic, it, type: 'edited' };
+  }).concat(added);
+}
