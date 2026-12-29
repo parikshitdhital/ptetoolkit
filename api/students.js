@@ -7,7 +7,8 @@ module.exports = async (req, res) => {
     if (!process.env.TEACHER_PASSWORD) return res.status(500).json({ error: 'TEACHER_PASSWORD is not set in Vercel' });
     const redis = L.getRedis();
     const actor = await L.getActor(req, redis);
-    if (!L.canViewStudents(actor)) return res.status(401).json({ error: 'Not allowed' });
+    if (!actor) return res.status(401).json({ error: 'Please log in again.', login: true });
+    if (!L.canViewStudents(actor)) return res.status(403).json({ error: 'Not allowed' });
     const b = req.body || {};
 
     if (req.method === 'GET') {  // owner sees everyone, staff teachers see students only
@@ -55,8 +56,10 @@ module.exports = async (req, res) => {
     if (req.method === 'DELETE') {
       const username = L.cleanUsername(req.query.username);
       if (!username) return res.status(400).json({ error: 'Bad username' });
+      if (username === 'owner') return res.status(400).json({ error: 'The owner account cannot be deleted.' });
       await redis.hdel(USERS, username);
       await redis.del('pte:hist:' + username);
+      await redis.del('pte:seg:' + username);
       for (const t of ['swt', 'di', 'coll', 'drill']) await redis.del('pte:prog:' + t + ':' + username);
       return res.status(200).json({ ok: true });
     }

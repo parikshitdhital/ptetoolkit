@@ -70,6 +70,28 @@ async function getActor(req, redis) {
 const isOwner = a => !!a && a.role === 'owner';
 const canManageContent = a => isOwner(a);                                                // only the owner edits content
 const canViewStudents = a => !!a && (a.role === 'owner' || a.role === 'teacher');     // staff teachers may look, not change
+// Owners may view any account; staff teachers only student accounts (or themselves).
+async function canViewTarget(redis, actor, username) {
+  if (!actor || !username) return false;
+  if (actor.role === 'owner') return true;
+  if (actor.role === 'teacher') {
+    if (username === actor.username) return true;
+    const u = await redis.hget('pte:users', username);
+    return !!u && (u.role || 'student') === 'student';
+  }
+  return username === actor.username;
+}
+
+// The same signed token is also kept in an HttpOnly cookie for the site-wide gate.
+const SESSION_COOKIE = 'ptk_session';
+function sessionCookie(token) {
+  const p = verify(token) || {};
+  const maxAge = Math.max(0, Math.floor(((Number(p.exp) || 0) - Date.now()) / 1000));
+  return SESSION_COOKIE + '=' + encodeURIComponent(token) + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + maxAge;
+}
+function clearSessionCookie() {
+  return SESSION_COOKIE + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
+}
 
 // Save a record at the top of a student's list, or replace an existing one (same id) when re-submitting
 async function putRecord(redis, key, rec, replaceId, cap) {
@@ -85,4 +107,4 @@ async function findRecord(redis, key, id) {
   return ((await redis.lrange(key, 0, -1)) || []).find(x => x.id === id) || null;
 }
 
-module.exports = { putRecord, findRecord, getRedis, checkOwnerPw, ownerToken, hashPw, checkPw, sign, verify, getStudent, cleanUsername, getActor, isOwner, canManageContent, canViewStudents };
+module.exports = { putRecord, findRecord, getRedis, checkOwnerPw, ownerToken, hashPw, checkPw, sign, verify, getStudent, cleanUsername, getActor, isOwner, canManageContent, canViewStudents, canViewTarget, SESSION_COOKIE, sessionCookie, clearSessionCookie };

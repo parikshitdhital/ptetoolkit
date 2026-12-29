@@ -8,8 +8,11 @@ module.exports = async (req, res) => {
 
     // Whose history? Owner/teachers may look at a student's (?username=), everyone else sees only their own
     let username;
-    if (L.canViewStudents(actor) && req.query.username) username = L.cleanUsername(req.query.username);
-    else username = actor.username;
+    if (L.canViewStudents(actor) && req.query.username) {
+      username = L.cleanUsername(req.query.username);
+      if (!username) return res.status(400).json({ error: 'Bad username' });
+      if (!(await L.canViewTarget(redis, actor, username))) return res.status(403).json({ error: 'Teachers can only view student records.' });
+    } else username = actor.username;
     if (!username) return res.status(400).json({ error: 'Bad username' });
     if (req.method !== 'GET' && username !== actor.username && actor.role !== 'owner') return res.status(403).json({ error: 'Staff teachers can only view a student\'s records.' });
     const key = 'pte:hist:' + username;

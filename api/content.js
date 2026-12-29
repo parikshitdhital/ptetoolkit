@@ -77,7 +77,8 @@ module.exports = async (req, res) => {
     }
 
     const actor = await L.getActor(req, redis);
-    if (!L.canManageContent(actor)) return res.status(401).json({ error: 'Not allowed' });
+    if (!actor) return res.status(401).json({ error: 'Please log in again.', login: true });
+    if (!L.canManageContent(actor)) return res.status(403).json({ error: 'Not allowed' });
     const b = req.body || {};
 
     if (req.method === 'POST') {  // add one ({item}) or many ({items}, used for the one-time import)

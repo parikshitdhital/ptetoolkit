@@ -76,9 +76,10 @@ module.exports = async (req, res) => {
     const currentCats = async () => { const c = await redis.get(CATS); return Array.isArray(c) ? c : DEFAULT_CATS; };
     const validCat = async v => { v = String(v || ''); return v && (await currentCats()).some(c => c.id === v) ? v : ''; };
 
-    // ---------- everything below: owner or staff teacher ----------
+    // ---------- everything below: owner only ----------
     const actor = await L.getActor(req, redis);
-    if (!L.canManageContent(actor)) return res.status(401).json({ error: 'Not allowed' });
+    if (!actor) return res.status(401).json({ error: 'Please log in again.', login: true });
+    if (!L.canManageContent(actor)) return res.status(403).json({ error: 'Not allowed' });
     const b = req.body || {};
 
     if (req.method === 'POST') {
