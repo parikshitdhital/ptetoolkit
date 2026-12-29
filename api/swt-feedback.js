@@ -204,17 +204,23 @@ function mergeMarks(ruleMarks, aiMarks) {
 /* ───────────── scoring ───────────── */
 // Returns the four trait rows and the public issue list. The AI scores Content and Vocabulary,
 // and gives one holistic Grammar deduction; the rules price capitals/commas/final stop and Form/length.
+// Shortcut-mode answers also get an automatic Content adjustment (0.5-2.0) based on how well
+// their overall structure and transition words hold together, so 9/9 is reserved for free-style answers.
 function assess(a, ai, aiDown, answer) {
   const exempt = new Set(((ai && (ai.cap_exemptions || ai.cap_exempt)) || []).map(String));
   const issues = a.issues.filter(i => !(i.maybeExempt && exempt.has(i.id))).map(i => Object.assign({}, i));
+  const method = a.mode === 'method';
 
   const hasAi = !!ai && !aiDown;
   if (!hasAi) {
     const contentRule = issues.filter(i => i.trait === 'content').reduce((n, i) => n + i.deduction, 0);
     const formRule = issues.filter(i => i.trait === 'form').reduce((n, i) => n + i.deduction, 0);
     const grammarRule = issues.filter(i => i.trait === 'grammar').reduce((n, i) => n + i.deduction, 0);
+    // Rule-only fallback cannot judge structure. Give a method answer the most generous automatic
+    // Shortcut adjustment (0.5) so its Content can reach 3.5 but never 4.
+    const fallbackMethodPenalty = method ? 0.5 : 0;
     const traits = {
-      content: clamp(roundHalf(4 - contentRule), 0, 4),
+      content: clamp(roundHalf(4 - contentRule - fallbackMethodPenalty), 0, method ? 3.5 : 4),
       form: clamp(roundHalf(1 - formRule), 0, 1),
       grammar: clamp(roundHalf(2 - grammarRule), 0, 2),
       vocab: 2
@@ -229,7 +235,10 @@ function assess(a, ai, aiDown, answer) {
 
   const rawContent = clamp(Math.round(Number(ai.content)), 0, 4);
   const vocab = clamp(Math.round(Number(ai.vocab)), 0, 2);
-  const joining = Number(ai.joining_deduction) >= 0.25 ? 0.5 : 0;
+  // Shortcut-mode uses one Content adjustment for structure/transition quality. Joining-word
+  // fit is already part of that assessment, so the separate joining deduction is only for free-style answers.
+  const shortcutDeduction = method ? clamp(roundHalf(hasNumber(ai.shortcut_deduction) ? Number(ai.shortcut_deduction) : 0.5), 0.5, 2) : 0;
+  const joining = method ? 0 : (Number(ai.joining_deduction) >= 0.25 ? 0.5 : 0);
   const grammarAi = clamp(roundHalf(Number(ai.grammar_deduction) || 0), 0, 2);
   const irrelevant = ai.irrelevant === true || ai.irrelevant === 'true' || rawContent === 0;
 
@@ -238,7 +247,7 @@ function assess(a, ai, aiDown, answer) {
   const grammarRule = issues.filter(i => i.trait === 'grammar').reduce((n, i) => n + i.deduction, 0);
 
   const traits = {
-    content: clamp(roundHalf(rawContent - contentRule - joining), 0, 4),
+    content: clamp(roundHalf(rawContent - contentRule - joining - shortcutDeduction), 0, method ? 3.5 : 4),
     form: clamp(roundHalf(1 - formRule), 0, 1),
     grammar: clamp(roundHalf(2 - grammarRule - grammarAi), 0, 2),
     vocab
@@ -288,7 +297,8 @@ Score these parts:
 - content 0-4: 4 = covers all main ideas; 3 = most main ideas; 2 = at least one main idea or some relevant detail; 1 = vague, barely relevant or badly misread; 0 = unrelated to the passage. Judge only coverage and accuracy of the main ideas. Do not lower content for grammar, word count, joining-word fit, or whether wording is copied or paraphrased.
 - vocab 0-2: overall word choice. Lifted passage wording is always acceptable; judge only the student's own word choices. Valid paraphrases are equally acceptable. A fully copied answer should normally get 2.
 - grammar_deduction 0-2, in steps of 0.5: genuine grammar, spelling, punctuation, word-order, missing-word or extra-word slips in the student's own words and in how the student connects the parts. Text copied from the passage is always grammatically correct; never penalise it. The server already handles the final full stop, missing capitals, and a missing comma before a joining word: do NOT deduct for those again. Do not include style preferences. Use 0 for clean, 0.5 for one or two small slips, 1 for a few slips, and up to 2 for serious errors that make the sentence hard to read.
-- joining_deduction: 0 normally; 0.5 only if a joining word clearly misuses the meaning (for example a contrast word between two ideas that add to each other). Do not use this for a missing joining word or a comma splice; judge those under grammar_deduction when they make the sentence ungrammatical. A semicolon is acceptable.
+- shortcut_deduction: for mode "method", choose a value from 0.5, 1, 1.5 or 2. This is the server's automatic Content adjustment for that answer. Base it ONLY on how well the whole response is structured and how properly transition words are used: 0.5 = very good structure and transition words used correctly and logically throughout; 1 = good structure with a minor transition weakness; 1.5 = noticeable structural or transition problems; 2 = poor structure or missing/misused transitions. Do not subtract this yourself from content, and do not let it change your content score. For mode "fair", set it to 0.
+- joining_deduction: for mode "fair", 0 normally and 0.5 only if a joining word clearly misuses the meaning (for example a contrast word between two ideas that add to each other). For mode "method", always set it to 0 because shortcut_deduction already accounts for transition-word accuracy. Do not use this for a missing joining word or a comma splice; judge those under grammar_deduction when they make the sentence ungrammatical. A semicolon is acceptable.
 - irrelevant: true only if the answer has nothing to do with the passage. If true, content must be 0. Otherwise false.
 - cap_exemptions: a list of server issue ids of the form "cap_N" where the capital letter is a proper noun, acronym or "I". Use an empty list if none.
 
@@ -296,12 +306,12 @@ FACTS includes rule issues the server will deduct from the score. Do not repeat 
 
 In BOTH modes give "marks": the real spelling, grammar and word-choice slips in words the student wrote themselves (never in text copied from the passage). "wrong" must be copied EXACTLY from the student's answer, using the shortest span (usually 1 to 3 words) and one slip per item, for example "These" and "gopd" separately in "These is a gopd fruit". "fix" is the replacement (empty string to delete). "why" is at most 15 words, simple and kind. Use "type" from: spelling, grammar, vocabulary, punctuation, word order, missing word, extra word. At most 12 items, in order of appearance, no overlaps. Do not report the final full stop, capital letters or a missing comma before a joining word (the server marks those itself). Do not list style preferences.
 
-"strengths" should be short and kind. "suggestions" are short and kind and only about grammar, punctuation, word choice, clarity or coverage of the passage's main ideas. Never mention a method or copying.
+"strengths" should be short and kind. "suggestions" are short and kind and only about grammar, punctuation, word choice, clarity, structure, transition words or coverage of the passage's main ideas. If shortcut_deduction is above 0.5, include one suggestion about improving structure or transition words. Never mention a method or copying.
 "better_version": one improved answer of about 50 to 70 words, one sentence. In mode "fair", improve the student's OWN sentence and keep their ideas. In mode "method", write a passage-based rewrite using better-chosen exact passage sentences joined into one sentence. Give only the improved answer, with no explanation of how it was made.
 "summary": 1-2 encouraging sentences about the answer (if it is unrelated, say so plainly).
 
 Write warm, short, simple English for non-native learners. Never invent text. Return ONLY JSON:
-{"content":0,"vocab":0,"grammar_deduction":0,"joining_deduction":0,"irrelevant":false,"cap_exemptions":[],"marks":[{"wrong":"exact words","fix":"replacement","why":"short reason","type":"spelling"}],"strengths":["..."],"suggestions":["..."],"better_version":"...","summary":"..."}`;
+{"content":0,"vocab":0,"grammar_deduction":0,"shortcut_deduction":0.5,"joining_deduction":0,"irrelevant":false,"cap_exemptions":[],"marks":[{"wrong":"exact words","fix":"replacement","why":"short reason","type":"spelling"}],"strengths":["..."],"suggestions":["..."],"better_version":"...","summary":"..."}`;
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
