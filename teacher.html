@@ -225,7 +225,11 @@ async function enter() {
   $('panel').style.display = 'block'; document.documentElement.style.visibility = '';
   if (isOwner()) { loadQuestions(); loadStudents(); loadDI(); loadSWT(); loadSWTT(); loadColl(); loadCP(); loadDrill(); PTKGuide.editor($('t-guide'), ccall); } else loadStudents();
 }
-$('logout').onclick = () => { forget(); location.href = 'index.html'; };
+$('logout').onclick = async () => {
+  forget();
+  try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin', keepalive: true }); } catch (e) {}
+  location.href = 'index.html';
+};
 
 /* ---------- questions ---------- */
 function renderQ(qs) {

@@ -1,4 +1,7 @@
 {
+  "proxy": {
+    "entrypoint": "proxy.mjs"
+  },
   "functions": {
     "api/feedback.js": { "maxDuration": 60 },
     "api/swt-feedback.js": { "maxDuration": 60 },

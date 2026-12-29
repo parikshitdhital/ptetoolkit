@@ -15,11 +15,22 @@
   var leaving = false;
   function show() { if (!leaving) root.style.visibility = ''; }
   function forget() { store.del('ptk_token'); store.del('ptk_name'); store.del('ptk_role'); try { sessionStorage.removeItem('ptk_in'); } catch (e) {} }
+  function clearServerSession() {
+    try {
+      return fetch('/api/logout', { method: 'POST', credentials: 'same-origin', keepalive: true }).catch(function () {});
+    } catch (e) { return Promise.resolve(); }
+  }
   function toLogin() {
     leaving = true; root.style.visibility = 'hidden';
+    clearServerSession();
     location.replace('index.html?next=' + encodeURIComponent(page + location.search + location.hash));
   }
-  function logout() { forget(); store.del('ptk_last'); leaving = true; location.href = 'index.html'; }
+  function logout() {
+    forget(); store.del('ptk_last'); leaving = true;
+    var done = false, go = function () { if (done) return; done = true; location.href = 'index.html'; };
+    clearServerSession().then(go, go);
+    setTimeout(go, 1500);
+  }
 
   /* ── the guard (runs before the page is drawn, so nothing flashes) ── */
   if (!isHome) {

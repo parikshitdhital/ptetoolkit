@@ -30,10 +30,20 @@
       var t = store.get('ptk_token');
       if (!t) return Promise.resolve(null);
       return fetch('/api/login', { headers: { Authorization: 'Bearer ' + t } })
-        .then(function (r) { if (!r.ok) { store.del('ptk_token'); return null; } return r.json(); })
+        .then(function (r) {
+          if (r.status === 401) { store.del('ptk_token'); return null; }
+          if (!r.ok) return null;
+          return r.json();
+        })
         .catch(function () { return null; });
     },
-    logout: function () { store.del('ptk_token'); store.del('ptk_name'); location.href = 'index.html'; },
+    logout: function () {
+      store.del('ptk_token'); store.del('ptk_name'); store.del('ptk_role');
+      var done = false, go = function () { if (done) return; done = true; location.href = 'index.html'; };
+      try { fetch('/api/logout', { method: 'POST', credentials: 'same-origin', keepalive: true }).then(go, go); }
+      catch (e) { go(); }
+      setTimeout(go, 1500);
+    },
     bar: function (me) {
       var el = document.getElementById('ptk-userbar');
       if (!el) { el = document.createElement('div'); el.id = 'ptk-userbar'; var m = document.querySelector('main') || document.body; m.insertBefore(el, m.firstChild); }

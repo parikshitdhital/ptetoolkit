@@ -95,7 +95,7 @@ async function boot() {
 }
 $('lbtn').onclick = doLogin;
 $('lp').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
-$('logout').onclick = e => { e.preventDefault(); store.del('ptk_token'); location.reload(); };
+$('logout').onclick = async e => { e.preventDefault(); store.del('ptk_token'); try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (err) {} location.reload(); };
 
 /* ---------- test screen ---------- */
 const words = s => (s.trim().match(/\S+/g) || []).length;
