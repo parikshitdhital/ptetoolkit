@@ -1,15 +1,40 @@
 const L = require('./_lib.js');
 const G = require('./_gemini.js');
+const { buildMarks } = require('./_marks.js');
 const DAILY_LIMIT = parseInt(process.env.SWT_DAILY_LIMIT || '15', 10);
-const JOINERS = ['and', 'but', 'while', 'whereas'];
+
+const roundHalf = n => Math.round(n * 2) / 2;
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number(n) || 0));
+const hasNumber = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
 
 /* ───────────── rule-based checks (no AI needed) ───────────── */
-const norm = s => String(s == null ? '' : s).replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\s+/g, ' ').trim();
+// Same text as norm(), but also maps every normalised character back to the student's original text.
+// Marks are shown on the original text, so this keeps rule-derived marks aligned even when curly quotes
+// or repeated spaces were cleaned up for analysis.
+function normWithMap(s) {
+  const src = String(s == null ? '' : s);
+  let out = ''; const map = [];
+  for (let i = 0; i < src.length;) {
+    const ch = src[i];
+    if (ch === '\u2018' || ch === '\u2019') { out += "'"; map.push(i); i++; }
+    else if (ch === '\u201C' || ch === '\u201D') { out += '"'; map.push(i); i++; }
+    else if (/\s/.test(ch)) {
+      let j = i; while (j < src.length && /\s/.test(src[j])) j++;
+      if (out.length && j < src.length) { out += ' '; map.push(i); }
+      i = j;
+    } else { out += ch; map.push(i); i++; }
+  }
+  return { text: out, map };
+}
 const wordsOf = s => (String(s).match(/\S+/g) || []);
 const lw = s => wordsOf(s).map(w => w.toLowerCase().replace(/[^a-z0-9']/g, ''));
+const mapNormRange = (map, s, e) => {
+  if (!Array.isArray(map) || !Number.isFinite(s) || !Number.isFinite(e) || s < 0 || e <= s || e > map.length) return null;
+  return { s: map[s], e: map[e - 1] + 1 };
+};
 
 function sentencesOf(passage) {
-  const m = norm(passage).match(/[^.!?]+(?:[.!?]+|$)/g) || [];
+  const m = normWithMap(passage).text.match(/[^.!?]+(?:[.!?]+|$)/g) || [];
   return m.map(x => x.trim().replace(/[.!?]+$/, '').trim()).filter(x => x.split(' ').length >= 3);
 }
 function lcsSim(a, b) {
@@ -20,21 +45,60 @@ function lcsSim(a, b) {
   return dp[x.length][y.length] / Math.max(x.length, y.length);
 }
 
+// first word at/after a text position (used for inline capital-letter marks)
+function wordAt(text, start) {
+  const m = /^[A-Za-z][A-Za-z'’-]*/.exec(String(text).slice(start));
+  if (!m) return null;
+  return { s: start, e: start + m[0].length, word: m[0] };
+}
+// last word and the punctuation after it (used for the final full-stop mark)
+function lastWordAtEnd(text) {
+  const m = /([\p{L}\p{N}][\p{L}\p{N}'’-]*)([^\p{L}\p{N}]*)$/u.exec(String(text));
+  if (!m) return null;
+  return { s: m.index, e: m.index + m[1].length, word: m[1], trailing: m[2] };
+}
+function endingMark(text, multiple) {
+  const lwEnd = lastWordAtEnd(text);
+  if (!lwEnd) return null;
+  return {
+    s: lwEnd.s, e: text.length, fix: lwEnd.word + '.',
+    why: multiple ? 'Use a single full stop at the end.' : 'End the answer with one full stop.',
+    type: 'punctuation'
+  };
+}
+function capitalMark(text, start, upper) {
+  const w = wordAt(text, start);
+  if (!w) return null;
+  const c = w.word.charAt(0), rest = w.word.slice(1);
+  return {
+    s: w.s, e: w.e, fix: (upper ? c.toUpperCase() : c.toLowerCase()) + rest,
+    why: upper ? 'Start the answer with a capital letter.' : 'Use a small letter here unless it is a name or "I".',
+    type: 'grammar'
+  };
+}
+function commaMark(text, range) {
+  if (!range) return null;
+  const word = text.slice(range[0], range[1]);
+  return { s: range[0], e: range[1], fix: ', ' + word, why: 'Put a comma before the joining word.', type: 'punctuation' };
+}
+
 function analyze(passage, answerRaw) {
-  const text = norm(answerRaw);
+  const nm = normWithMap(answerRaw);
+  const text = nm.text, map = nm.map;
   const wc = wordsOf(text).length;
   const sents = sentencesOf(passage).sort((a, b) => b.length - a.length);
   const issues = [];
-  const add = (id, message, def, adjustable, extra) => issues.push(Object.assign({ id, message, deduction: def, adjustable: !!adjustable }, extra || {}));
+  const add = (id, trait, message, def, adjustable, extra) => issues.push(Object.assign({ id, trait, message, deduction: def, adjustable: !!adjustable }, extra || {}));
 
-  // final punctuation
-  if (!/\.$/.test(text)) add('end_stop', 'The answer should end with one full stop.', 0.5, true);
-  else if (/\.{2,}$/.test(text)) add('end_stop', 'End with a single full stop, not several.', 0.5, true);
+  // final punctuation (Grammar)
+  if (!/\.$/.test(text)) add('end_stop', 'grammar', 'End the answer with one full stop.', 0.5, false, { mark: endingMark(text, false) });
+  else if (/\.{2,}$/.test(text)) add('end_stop', 'grammar', 'End with a single full stop, not several.', 0.5, false, { mark: endingMark(text, true) });
   const body = text.replace(/[.!?]+$/, '');
 
   // walk through the answer, matching it against the passage sentences
   let pos = 0, guard = 0; const segs = [];
   while (pos < body.length && guard++ < 25) {
+    const segStart = pos;
     const rest = body.slice(pos); let hit = null;
     for (const s of sents) {
       if (rest.length >= s.length && rest[0].toLowerCase() === s[0].toLowerCase() && rest.slice(1, s.length) === s.slice(1)) {
@@ -50,74 +114,194 @@ function analyze(passage, answerRaw) {
       sim = 0; closest = null; for (const s of sents) { const v = lcsSim(segText, s); if (v > sim) { sim = v; closest = s; } }
       kind = sim >= 0.8 ? 'near' : 'other';
     }
-    const seg = { text: segText, kind, closest: kind === 'exact' ? null : closest, similarity: Math.round(sim * 100) / 100, startsUpper: /^[A-Z]/.test(segText), joiner: null, comma: null };
-    segs.push(seg); pos += segText.length;
+    const segEnd = segStart + segText.length;
+    const seg = {
+      text: segText, kind, closest: kind === 'exact' ? null : closest,
+      similarity: Math.round(sim * 100) / 100, startsUpper: /^[A-Z]/.test(segText),
+      joiner: null, comma: null, start: segStart, end: segEnd
+    };
+    segs.push(seg); pos = segEnd;
     const r2 = body.slice(pos); if (!r2.trim()) break;
     let jm;
-    if ((jm = /^(\s*,)?\s*(and|but|while|whereas)\s+/i.exec(r2))) { seg.joiner = jm[2].toLowerCase(); seg.comma = !!jm[1]; pos += jm[0].length; continue; }
-    if ((jm = /^\s*,\s*([A-Za-z]+)\s+/.exec(r2))) { seg.joiner = jm[1].toLowerCase(); seg.comma = true; seg.otherJoiner = true; pos += jm[0].length; continue; }
+    if ((jm = /^(\s*,)?\s*(and|but|while|whereas)\s+/i.exec(r2))) {
+      seg.joiner = jm[2].toLowerCase(); seg.comma = !!jm[1];
+      const idx = jm[0].toLowerCase().indexOf(jm[2].toLowerCase());
+      seg.joinerRange = [pos + Math.max(0, idx), pos + Math.max(0, idx) + jm[2].length];
+      pos += jm[0].length; continue;
+    }
+    if ((jm = /^\s*,\s*([A-Za-z]+)\s+/.exec(r2))) {
+      seg.joiner = jm[1].toLowerCase(); seg.comma = true; seg.otherJoiner = true;
+      const idx = jm[0].toLowerCase().indexOf(jm[1].toLowerCase());
+      seg.joinerRange = [pos + Math.max(0, idx), pos + Math.max(0, idx) + jm[1].length];
+      pos += jm[0].length; continue;
+    }
     if ((jm = /^\s*;\s*/.exec(r2))) { seg.semicolon = true; pos += jm[0].length; continue; }
     if ((jm = /^\s*\.\s*/.exec(r2))) { seg.stopAfter = true; pos += jm[0].length; continue; }
     seg.noJoiner = true; pos += r2.match(/^\s*/)[0].length;
   }
 
-  // full stops inside the answer (ignoring ones that belong to copied passage sentences)
+  // full stops inside the answer (ignoring ones that belong to copied passage sentences) → Form
   const innerStops = (body.match(/\.(?!\d)/g) || []).length;
   const allowed = segs.filter(s => s.kind === 'exact').reduce((n, s) => n + (s.text.match(/\.(?!\d)/g) || []).length, 0);
-  if (innerStops - allowed > 0) add('mid_stop', 'There is a full stop in the middle. This makes it more than one sentence and loses the Form mark.', 1.0, false);
+  if (innerStops - allowed > 0) add('mid_stop', 'form', 'There is a full stop in the middle. The answer must be one sentence, so the Form point is lost.', 1.0, false);
 
-  // word count
-  if (wc > 75) add('too_long', 'Over 75 words: the Form mark is lost.', 1.0, false);
-  else if (wc > 70) add('long', 'A bit long (' + wc + ' words). 50-70 is safest.', 0.5, true);
-  if (wc < 40) add('too_short', 'Too short (' + wc + ' words). Aim for 50-70.', 1.0, false);
-  else if (wc < 50) add('short', 'A bit short (' + wc + ' words). 50-70 is safest.', 0.5, true);
+  // word count: Form for outside 5-75; Content for the softer length notes
+  if (wc > 75) add('too_long', 'form', 'Over 75 words: the Form point is lost.', 1.0, false);
+  else if (wc >= 71) add('long', 'content', 'A bit long (' + wc + ' words). 50-70 is safest.', 0.5, false);
+  if (wc < 5) add('too_short', 'form', 'Fewer than 5 words: the Form point is lost.', 1.0, false);
+  else if (wc < 40) add('short', 'content', 'Short answer (' + wc + ' words). Under 40 words loses 1 point from Content.', 1.0, false);
+  else if (wc < 50) add('short', 'content', 'A bit short (' + wc + ' words). 50-70 is safest.', 0.5, false);
 
-  if (segs.length && !segs[0].startsUpper) add('cap_first', 'Start the answer with a capital letter.', 0.5, true);
+  if (segs.length && !segs[0].startsUpper) add('cap_first', 'grammar', 'Start the answer with a capital letter.', 0.5, false, { mark: capitalMark(text, segs[0].start, true) });
   segs.forEach((s, i) => {
     const n = i + 1;
     if (i > 0 && s.startsUpper && !segs[i - 1].stopAfter) {
       const w = (s.text.match(/^\S+/) || [''])[0];
-      add('cap_' + n, 'Sentence ' + n + ' starts with a capital ("' + w + '"). After a joining word, make its first letter small.', 0.5, true, { maybeExempt: true });
+      add('cap_' + n, 'grammar', '"' + w + '" starts with a capital letter in the middle of the sentence. Use a small letter unless it is a name or "I".', 0.5, false, { maybeExempt: true, mark: capitalMark(text, s.start, false) });
     }
-    if (s.kind === 'near') add('near_' + n, 'Sentence ' + n + ' is almost, but not exactly, the passage sentence (some words were changed).', 0.5, true, { closest: s.closest });
-    if (s.kind === 'other') add('own_' + n, 'Sentence ' + n + ' is not a sentence from the passage.', 1.0, true, { closest: s.closest });
-    if (s.joiner && s.comma === false) add('comma_' + n, 'Put a comma before the joining word "' + s.joiner + '".', 0.5, true);
-    if (s.otherJoiner) add('joiner_' + n, '"' + s.joiner + '" is not one of your method words (and / but / while / whereas).', 0.5, true);
-    if (s.semicolon) add('semi_' + n, 'Use a comma and a joining word instead of a semicolon.', 1.0, false);
-    if (s.noJoiner) add('nojoin_' + n, 'Sentences must be joined with a comma and a joining word.', 1.0, false);
+    if (s.joiner && s.comma === false) add('comma_' + n, 'grammar', 'Put a comma before the joining word "' + s.joiner + '".', 0.5, false, { mark: commaMark(text, s.joinerRange) });
   });
 
   const covered = segs.filter(s => s.kind !== 'other').reduce((n, s) => n + wordsOf(s.text).length, 0);
   const mode = (segs.length && wc && covered / wc >= 0.7) ? 'method' : 'fair';
-  return { text, wc, segs, issues, mode, joiners: segs.map(s => s.joiner).filter(Boolean) };
+  return { text, map, wc, segs, issues, mode, joiners: segs.map(s => s.joiner).filter(Boolean) };
 }
 
-const roundHalf = n => Math.round(n * 2) / 2;
-const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number(n) || 0));
-
+/* ───────────── strengths found by the rules (never about copying or method) ───────────── */
 function strengthsOf(a) {
   const out = [];
-  const ex = a.segs.filter(s => s.kind === 'exact').length;
-  if (ex) out.push(ex === a.segs.length ? 'All ' + ex + ' sentence' + (ex > 1 ? 's were' : ' was') + ' copied exactly from the passage.' : ex + ' of ' + a.segs.length + ' sentences were copied exactly from the passage.');
-  if (a.joiners.length && !a.issues.some(i => /^(joiner|nojoin|semi)_/.test(i.id))) out.push('Joining words used correctly: ' + a.joiners.join(', ') + '.');
+  if (a.joiners.length && !a.issues.some(i => /^comma_/.test(i.id))) out.push('Commas before the joining words are in place: ' + a.joiners.join(', ') + '.');
   if (a.wc >= 50 && a.wc <= 70) out.push('Word count (' + a.wc + ') is in the ideal 50-70 range.');
-  if (!a.issues.some(i => ['mid_stop', 'end_stop', 'cap_first'].includes(i.id))) out.push('Punctuation follows the method: one sentence with one full stop at the end.');
+  if (!a.issues.some(i => i.trait === 'form')) out.push('The answer is one sentence within the 5-75 word range.');
   return out;
 }
 
-/* ───────────── the AI part ───────────── */
-const SYSTEM = `You are a friendly PTE coach checking a "Summarize Written Text" answer. The teacher's METHOD, which works very well in the real test:
-1) Pick one full, independent sentence from the passage and write it exactly as it is.
-2) Replace its ending full stop with a comma.
-3) Add a joining word (and / but / while / whereas).
-4) Add another sentence from the passage with its first letter lowercased.
-Repeat until 50-70 words. Capitalise the very first letter, end with ONE full stop, never use a full stop in the middle.
+/* ───────────── marks ───────────── */
+// Rule marks are created against the normalised text; put them back on the student's original text.
+function ruleMarksOf(a, issues) {
+  const out = [];
+  for (const i of issues) {
+    if (!i.mark) continue;
+    const r = mapNormRange(a.map, i.mark.s, i.mark.e);
+    if (!r) continue;
+    out.push({ s: r.s, e: r.e, fix: i.mark.fix, why: i.mark.why || '', type: i.mark.type || 'grammar' });
+  }
+  return out;
+}
+// Never leave an AI mark inside wording that was copied exactly from the passage.
+function exactRangesOf(a) {
+  return a.segs.filter(s => s.kind === 'exact').map(s => mapNormRange(a.map, s.start, s.end)).filter(Boolean);
+}
+const overlapsAny = (m, ranges) => ranges.some(r => m.s < r.e && m.e > r.s);
+const overlapsMark = (m, marks) => marks.some(o => m.s < o.e && m.e > o.s);
+function mergeMarks(ruleMarks, aiMarks) {
+  const out = [];
+  for (const m of ruleMarks) if (!overlapsMark(m, out)) out.push(m);
+  for (const m of aiMarks) if (!overlapsMark(m, out)) out.push(m);
+  return out.sort((a, b) => a.s - b.s || a.e - b.e).slice(0, 12);
+}
 
-The server already checked the answer by rules and gives you FACTS. Treat the facts as correct. Your job:
-- mode "method" (the answer is built from passage sentences): decide "joining_deduction": 0 if the joining words suit the meaning of the two sentences (and = adds, but/whereas = contrast, while = contrast or parallel) AND the chosen sentences capture the passage's main ideas; 0.5 if the joining words clearly do not fit or the chosen sentences miss the main idea. For each server issue with adjustable=true, give a "deduction" between 0.5 and 1.0 depending on how serious it is (a tiny change = 0.5, a changed meaning = 1.0). If an issue has maybeExempt=true and the capital letter belongs to a proper noun, acronym or "I", give deduction 0 and say why.
-- mode "fair" (the answer is NOT built from passage sentences): judge fairly like the real PTE. Give "traits": content 0-4 (covers the main points accurately, one sentence), grammar 0-2, vocab 0-2. Do not score form (server does).
+/* ───────────── scoring ───────────── */
+// Returns the four trait rows and the public issue list. The AI scores Content and Vocabulary,
+// and gives one holistic Grammar deduction; the rules price capitals/commas/final stop and Form/length.
+function assess(a, ai, aiDown, answer) {
+  const exempt = new Set(((ai && (ai.cap_exemptions || ai.cap_exempt)) || []).map(String));
+  const issues = a.issues.filter(i => !(i.maybeExempt && exempt.has(i.id))).map(i => Object.assign({}, i));
+
+  const hasAi = !!ai && !aiDown;
+  if (!hasAi) {
+    const contentRule = issues.filter(i => i.trait === 'content').reduce((n, i) => n + i.deduction, 0);
+    const formRule = issues.filter(i => i.trait === 'form').reduce((n, i) => n + i.deduction, 0);
+    const grammarRule = issues.filter(i => i.trait === 'grammar').reduce((n, i) => n + i.deduction, 0);
+    const traits = {
+      content: clamp(roundHalf(4 - contentRule), 0, 4),
+      form: clamp(roundHalf(1 - formRule), 0, 1),
+      grammar: clamp(roundHalf(2 - grammarRule), 0, 2),
+      vocab: 2
+    };
+    const publicIssues = issues.map(i => ({ id: i.id, trait: i.trait, message: i.message, deduction: i.deduction, why: '' }));
+    return {
+      score: clamp(roundHalf(traits.content + traits.form + traits.grammar + traits.vocab), 0, 9),
+      traits, issues: publicIssues, joining_deduction: 0, irrelevant: false,
+      marks: mergeMarks(ruleMarksOf(a, issues), []), ai: false
+    };
+  }
+
+  const rawContent = clamp(Math.round(Number(ai.content)), 0, 4);
+  const vocab = clamp(Math.round(Number(ai.vocab)), 0, 2);
+  const joining = Number(ai.joining_deduction) >= 0.25 ? 0.5 : 0;
+  const grammarAi = clamp(roundHalf(Number(ai.grammar_deduction) || 0), 0, 2);
+  const irrelevant = ai.irrelevant === true || ai.irrelevant === 'true' || rawContent === 0;
+
+  const contentRule = issues.filter(i => i.trait === 'content').reduce((n, i) => n + i.deduction, 0);
+  const formRule = issues.filter(i => i.trait === 'form').reduce((n, i) => n + i.deduction, 0);
+  const grammarRule = issues.filter(i => i.trait === 'grammar').reduce((n, i) => n + i.deduction, 0);
+
+  const traits = {
+    content: clamp(roundHalf(rawContent - contentRule - joining), 0, 4),
+    form: clamp(roundHalf(1 - formRule), 0, 1),
+    grammar: clamp(roundHalf(2 - grammarRule - grammarAi), 0, 2),
+    vocab
+  };
+
+  // Explain the trait losses in the "To fix" list, using the same numbers as the trait rows.
+  const contentDeficit = 4 - rawContent;
+  if (contentDeficit > 0) {
+    const msg = rawContent === 0 ? 'The answer is not related to the passage\'s main ideas.'
+      : rawContent === 1 ? 'The answer is very vague and misses the passage\'s main ideas.'
+      : rawContent === 2 ? 'The summary covers only some of the passage\'s main ideas.'
+      : 'The summary covers most, but not all, of the passage\'s main ideas.';
+    issues.push({ id: 'content', trait: 'content', message: msg, deduction: contentDeficit, why: '' });
+  }
+  const vocabDeficit = 2 - vocab;
+  if (vocabDeficit > 0) {
+    issues.push({
+      id: 'vocab', trait: 'vocabulary',
+      message: vocab === 1 ? 'Some word choices could be clearer or more precise.' : 'Word choice makes the answer harder to understand.',
+      deduction: vocabDeficit, why: ''
+    });
+  }
+  if (grammarAi > 0) issues.push({ id: 'grammar', trait: 'grammar', message: 'Some grammar, spelling or punctuation errors affect the score (see the highlighted words).', deduction: grammarAi, why: '' });
+
+  let score = clamp(roundHalf(traits.content + traits.form + traits.grammar + traits.vocab), 0, 9);
+  if (irrelevant && score > 2) {
+    issues.push({ id: 'irrelevant', trait: 'cap', message: 'The answer is unrelated to the passage, so the total score is capped at 2/9.', deduction: roundHalf(score - 2), why: '' });
+    score = 2;
+  }
+
+  const aiMarks = buildMarks(answer, ai.marks).filter(m => !overlapsAny(m, exactRangesOf(a)));
+  const publicIssues = issues.map(i => ({ id: i.id, trait: i.trait, message: i.message, deduction: i.deduction, why: i.why || '' }));
+  return {
+    score, traits, issues: publicIssues, joining_deduction: joining, irrelevant,
+    marks: mergeMarks(ruleMarksOf(a, issues), aiMarks), ai: true
+  };
+}
+
+/* ───────────── the AI part ───────────── */
+const SYSTEM = `You are a kind, encouraging PTE coach checking a "Summarize Written Text" answer. The student must write ONE sentence (about 50 to 70 words) that summarises the passage.
+
+The server has already checked the answer by rules and gives you FACTS (word count, how the answer is split into parts, which parts match the passage exactly, and the rule problems already found). Treat the facts as correct.
+
+IMPORTANT: Never judge, mention or teach any particular writing method or shortcut. Never tell the student to copy, join, shorten or change sentences from the passage. Never say whether sentences were copied from the passage or which sentences came from the passage. Students may copy from the passage, write their own words, or mix both, and all of that is fine. A valid paraphrase is fully acceptable and must never be penalised; when a paraphrase is accurate and natural, you may mention it as a strength in plain language, without talking about copying or method. In FACTS, a segment kind of "near" is a paraphrase, not an error.
+
+Score these parts:
+- content 0-4: 4 = covers all main ideas; 3 = most main ideas; 2 = at least one main idea or some relevant detail; 1 = vague, barely relevant or badly misread; 0 = unrelated to the passage. Judge only coverage and accuracy of the main ideas. Do not lower content for grammar, word count, joining-word fit, or whether wording is copied or paraphrased.
+- vocab 0-2: overall word choice. Lifted passage wording is always acceptable; judge only the student's own word choices. Valid paraphrases are equally acceptable. A fully copied answer should normally get 2.
+- grammar_deduction 0-2, in steps of 0.5: genuine grammar, spelling, punctuation, word-order, missing-word or extra-word slips in the student's own words and in how the student connects the parts. Text copied from the passage is always grammatically correct; never penalise it. The server already handles the final full stop, missing capitals, and a missing comma before a joining word: do NOT deduct for those again. Do not include style preferences. Use 0 for clean, 0.5 for one or two small slips, 1 for a few slips, and up to 2 for serious errors that make the sentence hard to read.
+- joining_deduction: 0 normally; 0.5 only if a joining word clearly misuses the meaning (for example a contrast word between two ideas that add to each other). Do not use this for a missing joining word or a comma splice; judge those under grammar_deduction when they make the sentence ungrammatical. A semicolon is acceptable.
+- irrelevant: true only if the answer has nothing to do with the passage. If true, content must be 0. Otherwise false.
+- cap_exemptions: a list of server issue ids of the form "cap_N" where the capital letter is a proper noun, acronym or "I". Use an empty list if none.
+
+FACTS includes rule issues the server will deduct from the score. Do not repeat or re-deduct them in your scores.
+
+In BOTH modes give "marks": the real spelling, grammar and word-choice slips in words the student wrote themselves (never in text copied from the passage). "wrong" must be copied EXACTLY from the student's answer, using the shortest span (usually 1 to 3 words) and one slip per item, for example "These" and "gopd" separately in "These is a gopd fruit". "fix" is the replacement (empty string to delete). "why" is at most 15 words, simple and kind. Use "type" from: spelling, grammar, vocabulary, punctuation, word order, missing word, extra word. At most 12 items, in order of appearance, no overlaps. Do not report the final full stop, capital letters or a missing comma before a joining word (the server marks those itself). Do not list style preferences.
+
+"strengths" should be short and kind. "suggestions" are short and kind and only about grammar, punctuation, word choice, clarity or coverage of the passage's main ideas. Never mention a method or copying.
+"better_version": one improved answer of about 50 to 70 words, one sentence. In mode "fair", improve the student's OWN sentence and keep their ideas. In mode "method", write a passage-based rewrite using better-chosen exact passage sentences joined into one sentence. Give only the improved answer, with no explanation of how it was made.
+"summary": 1-2 encouraging sentences about the answer (if it is unrelated, say so plainly).
+
 Write warm, short, simple English for non-native learners. Never invent text. Return ONLY JSON:
-{"joining_deduction":0,"issue_adjustments":[{"id":"cap_2","deduction":0.5,"why":"short reason"}],"strengths":["..."],"suggestions":["..."],"traits":{"content":0,"grammar":0,"vocab":0},"better_version":"(fair mode: one improved answer in the method style using exact passage sentences; method mode: leave empty)","summary":"1-2 encouraging sentences"}`;
+{"content":0,"vocab":0,"grammar_deduction":0,"joining_deduction":0,"irrelevant":false,"cap_exemptions":[],"marks":[{"wrong":"exact words","fix":"replacement","why":"short reason","type":"spelling"}],"strengths":["..."],"suggestions":["..."],"better_version":"...","summary":"..."}`;
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -161,55 +345,43 @@ module.exports = async (req, res) => {
     const a = analyze(passage, answer);
     let ai = null, aiDown = false, failInfo = { cause: 'key' };
     if (process.env.GEMINI_API_KEY) {
-      const facts = { mode: a.mode, wordCount: a.wc, segments: a.segs.map(s => ({ text: s.text, kind: s.kind, joinerAfter: s.joiner, closestPassageSentence: s.closest })), issues: a.issues.map(i => ({ id: i.id, message: i.message, adjustable: i.adjustable, maybeExempt: !!i.maybeExempt })) };
+      const facts = {
+        mode: a.mode,
+        wordCount: a.wc,
+        segments: a.segs.map(s => ({ text: s.text, kind: s.kind, joinerAfter: s.joiner, commaBeforeJoiner: s.comma })),
+        ruleIssues: a.issues.map(i => ({ id: i.id, trait: i.trait, message: i.message, deduction: i.deduction, maybeExempt: !!i.maybeExempt }))
+      };
       const out = await G.askGemini(JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM }] },
         contents: [{ role: 'user', parts: [{ text: 'PASSAGE:\n' + passage + '\n\nSTUDENT ANSWER:\n' + answer + '\n\nFACTS:\n' + JSON.stringify(facts) }] }],
         generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
       }), { thinking: process.env.SWT_THINKING || 'low' });
-      if (out.json) ai = out.json; else { aiDown = true; failInfo = out.busy ? out : { cause: 'key' }; }
+      if (out.json && hasNumber(out.json.content) && hasNumber(out.json.vocab)) ai = out.json;
+      else if (out.json) { aiDown = true; failInfo = G.failure('model'); }
+      else { aiDown = true; failInfo = out.busy ? out : { cause: 'key' }; }
     } else aiDown = true;
 
     if (a.mode === 'fair' && !ai) return pend(failInfo, failInfo.cause === 'key' ? 500 : 503);   // saved; free-style answers need the AI
 
-    // ── final score (out of 9) ──
-    const adj = {}; ((ai && ai.issue_adjustments) || []).forEach(x => { if (x && x.id) adj[x.id] = x; });
-    const issues = a.issues.map(i => {
-      let d = i.deduction, why = '';
-      const x = adj[i.id];
-      if (x && i.adjustable) {
-        const v = Number(x.deduction);
-        if (i.maybeExempt && v === 0) d = 0; else if (!isNaN(v)) d = clamp(v, 0.5, 1.0);
-        why = String(x.why || '').slice(0, 200);
-      }
-      return { id: i.id, message: i.message, deduction: d, why };
-    }).filter(i => i.deduction > 0 || i.why);
-    let score, traits = null, joinDeduction = 0;
-    const formOk = a.wc >= 5 && a.wc <= 75 && !a.issues.some(i => i.id === 'mid_stop');
-    if (a.mode === 'method') {
-      joinDeduction = ai ? (Number(ai.joining_deduction) >= 0.25 ? 0.5 : 0) : 0;
-      score = clamp(roundHalf(9 - joinDeduction - issues.reduce((n, i) => n + i.deduction, 0)), 0, 9);
-    } else {
-      const t = (ai && ai.traits) || {};
-      traits = { content: clamp(Math.round(t.content), 0, 4), form: formOk ? 1 : 0, grammar: clamp(Math.round(t.grammar), 0, 2), vocab: clamp(Math.round(t.vocab), 0, 2) };
-      if (traits.content === 0) traits = { content: 0, form: 0, grammar: 0, vocab: 0 };
-      score = traits.content + traits.form + traits.grammar + traits.vocab;
-    }
-
+    const result = assess(a, ai, aiDown, answer);
     const fb = {
-      mode: a.mode, score, wordCount: a.wc, ai: !aiDown,
+      mode: a.mode, score: result.score, wordCount: a.wc, ai: result.ai,
       strengths: strengthsOf(a).concat(((ai && ai.strengths) || []).map(x => String(x).slice(0, 200)).slice(0, 3)),
-      issues,
-      joining_deduction: joinDeduction,
+      issues: result.issues,
+      joining_deduction: result.joining_deduction,
       suggestions: ((ai && ai.suggestions) || []).map(x => String(x).slice(0, 220)).slice(0, 4),
-      traits, better_version: a.mode === 'fair' ? String((ai && ai.better_version) || '').slice(0, 800) : '',
-      summary: String((ai && ai.summary) || (aiDown ? 'The AI was unavailable, so this is the rule-based check of your method.' : '')).slice(0, 400)
+      traits: result.traits,
+      better_version: String((ai && ai.better_version) || '').slice(0, 800),
+      summary: String((ai && ai.summary) || (aiDown ? 'The AI was unavailable, so this is only the rule-based check (punctuation, form and word count).' : '')).slice(0, 400),
+      answer_text: answer,
+      marks: result.marks,
+      irrelevant: result.irrelevant
     };
     if (aiDown && a.mode === 'method') fb.suggestions = a.issues.slice(0, 4).map(i => i.message);
 
     try { await redis.incr(useKey); await redis.expire(useKey, 86400); } catch (e) {}
     try {
-      const rec = { id: existing ? existing.id : newId, date: existing ? existing.date : new Date().toISOString(), passageId, passage: title, text: answer, words: a.wc, score, status: 'done', fb };
+      const rec = { id: existing ? existing.id : newId, date: existing ? existing.date : new Date().toISOString(), passageId, passage: title, text: answer, words: a.wc, score: fb.score, status: 'done', fb };
       await L.putRecord(redis, key, rec, existing ? existing.id : null, 300);
       fb.attempt_id = rec.id;
     } catch (e) { /* the report is still returned */ }
@@ -219,3 +391,4 @@ module.exports = async (req, res) => {
   }
 };
 module.exports.analyze = analyze;
+module.exports.assess = assess;
