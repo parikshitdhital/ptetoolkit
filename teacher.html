@@ -835,7 +835,7 @@ async function showProgress(s, box) {
       const row = document.createElement('div'); row.className = 'q'; row.style.marginTop = '8px';
       const info = document.createElement('div');
       info.innerHTML = '<small></small><br><span></span>';
-      info.querySelector('small').textContent = fmt(a.date) + ' · ' + (a.passage || a.mode || '') + (a.words ? ' · ' + a.words + ' words' : '') + (a.topic ? ' · ' + (a.topic === 'pos' ? 'Parts of Speech' : 'Subject–Verb') + ' · ' + ['', 'Easy', 'Medium', 'Hard'][a.level] : '') + (tool === 'swt' && a.fb ? ' · AI score ' + a.score + '/9' : '') + (a.status === 'pending' ? ' · ⏳ waiting for AI check' : '');
+      info.querySelector('small').textContent = fmt(a.date) + ' · ' + (a.passage || a.mode || '') + (a.words ? ' · ' + a.words + ' words' : '') + (a.topic ? ' · ' + (a.topic === 'pos' ? 'Parts of Speech' : 'Subject–Verb') + ' · ' + ['', 'Easy', 'Medium', 'Hard'][a.level] : '') + (tool === 'swt' && a.fb ? ' · AI score ' + a.score + '/9' : '') + (a.status === 'pending' ? ' · ⏳ waiting for AI check' : '') + (a.status === 'not_submitted' ? ' · Not Submitted' : '');
       info.querySelector('span').textContent = a.text || (a.score != null ? a.score + ' / ' + a.total : '');
       row.append(info);
       if (isOwner()) { const b = document.createElement('button'); b.className = 'del'; b.textContent = 'Delete'; b.onclick = async () => { if (confirm('Delete this record?')) { await fetch('/api/progress?tool=' + tool + '&id=' + encodeURIComponent(a.id) + '&username=' + encodeURIComponent(s.username), { method: 'DELETE', headers: hdr() }); showHist(s); } }; row.append(b); }

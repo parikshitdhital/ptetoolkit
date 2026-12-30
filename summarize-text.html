@@ -44,6 +44,13 @@
   .mk2 .mw2 { display:block; color:#dc2626; text-decoration:line-through; text-decoration-thickness:2px; line-height:1.3; }
   #hl-bubble { display:none; position:fixed; z-index:60; background:#1e2a78; color:#fff; border:0; border-radius:6px; padding:8px 14px; font:600 14px Arial,sans-serif; box-shadow:0 3px 10px rgba(0,0,0,.3); }
   .act-row { display:flex; gap:10px; margin:14px 0 4px; flex-wrap:wrap; }
+  .pt-notice { background:#ecfdf5; border:1px solid #6ee7b7; color:#065f46; border-radius:8px; padding:10px 14px; margin:0 0 14px; font-size:14px; line-height:1.5; }
+  .pt-action { margin-top:16px; }
+  .pt-choice { background:#fff7ed; border:1px solid #fdba74; border-radius:10px; padding:14px 16px; font-size:14px; line-height:1.55; }
+  .pt-choice-t { margin:0 0 4px; font-weight:700; font-size:15px; color:#9a3412; }
+  .pt-choice-s { margin:8px 0 0; font-size:13px; color:#6b7280; }
+  .pt-err { color:#b91c1c; }
+  .pt-warn { background:#fffbeb; border:1px solid #fcd34d; color:#92400e; border-radius:8px; padding:10px 12px; font-size:13px; margin:0 0 12px; }
 
   /* ── slide-up page with the template chunks ── */
   #ov-layer { position:fixed; inset:0; z-index:2147483500; pointer-events:none; }
@@ -90,12 +97,13 @@
     <div class="passage-controls">
       <label style="font-size:13px;font-weight:600;color:#374151">Passage:</label>
       <select class="psel" id="passage-select" onchange="loadPassage(parseInt(this.value))"></select>
-      <button class="btn-secondary" onclick="shufflePassage()">🔀 Shuffle</button>
+      <button class="btn-secondary" id="shuffle" onclick="shufflePassage()">🔀 Shuffle</button>
     </div>
 
     <div class="pt-page">
       <div class="pt-card" id="pt-card">
         <p class="pt-instr">Read the passage below and summarize it using one sentence. Type your response in the box at the bottom of the screen. You have 10 minutes to finish this task. Your response will be judged on the quality of your writing and on how well your response presents the key points in the passage.</p>
+        <div id="pt-notice" class="pt-notice" style="display:none"></div>
         <div class="pt-passage" id="passage"></div>
 
         <div class="pt-toolbar">
@@ -106,6 +114,7 @@
         </div>
         <textarea id="ans" class="pt-box" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
         <div id="ans-view" class="pt-box done" style="display:none"></div>
+        <div id="action-panel" class="pt-action" style="display:none"></div>
 
         <div class="pt-foot"><span id="fmsg"></span><button type="button" class="pt-finish" id="finish">Finish <span class="tri">&#9656;</span></button></div>
       </div>
@@ -168,6 +177,10 @@ const LIMIT = 70, SECONDS = 600;
 let passages = DEFAULT_PASSAGES, currentIdx = 0;
 let paras = [], H = [], RD = [];            // paragraphs of the passage; highlights (applied) and undone highlights (for Redo)
 let tEnd = 0, tTimer = null;                // countdown
+// SWT attempt state: idle (timer running, editable), checking, givingup,
+// timeup (Submit now / Give up), ai_error (Resume / Restart), done (report shown).
+const swtState = { phase: "idle", remainingMs: SECONDS * 1000, timerRunning: false, req: 0, origin: "idle" };
+let swtPending = null;                      // { id, text }: an answer saved because the AI was unavailable
 const coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 
 /* ── passages from the teacher's list (fallback: built-in) ── */
@@ -219,14 +232,15 @@ function selRanges() {
   return out;
 }
 function addHighlights() {
+  if (swtState.phase !== "idle") return;
   const list = selRanges(); if (!list.length) return;
   list.forEach(r => H.push(r)); RD = [];
   renderPassage();
   const sel = window.getSelection(); if (sel) sel.removeAllRanges();
   $("hl-bubble").style.display = "none";
 }
-function undoHl() { if (H.length) { RD.push(H.pop()); renderPassage(); } }
-function redoHl() { if (RD.length) { H.push(RD.pop()); renderPassage(); } }
+function undoHl() { if (swtState.phase !== "idle") return; if (H.length) { RD.push(H.pop()); renderPassage(); } }
+function redoHl() { if (swtState.phase !== "idle") return; if (RD.length) { H.push(RD.pop()); renderPassage(); } }
 $("b-undo").onclick = undoHl; $("b-redo").onclick = redoHl;
 // computer: drag with the left mouse button held; the highlight is made when the button is released
 document.addEventListener("mouseup", () => { if (!coarse) setTimeout(addHighlights, 0); });
@@ -234,7 +248,7 @@ document.addEventListener("mouseup", () => { if (!coarse) setTimeout(addHighligh
 document.addEventListener("selectionchange", () => {
   if (!coarse) return;
   const b = $("hl-bubble"), sel = window.getSelection();
-  if (!sel || sel.isCollapsed || !selRanges().length) { b.style.display = "none"; return; }
+  if (swtState.phase !== "idle" || !sel || sel.isCollapsed || !selRanges().length) { b.style.display = "none"; return; }
   const r = sel.getRangeAt(0).getBoundingClientRect();
   b.style.display = "block"; b.style.left = Math.max(8, Math.min(window.innerWidth - 100, r.left + r.width / 2 - 45)) + "px"; b.style.top = Math.max(8, r.top - 46) + "px";
 });
@@ -244,14 +258,37 @@ $("hl-bubble").addEventListener("touchend", e => { e.preventDefault(); addHighli
 $("hl-bubble").onclick = addHighlights;
 
 /* ── passage select / display ── */
-function loadPassage(idx) {
+function showNotice(msg) { const n = $("pt-notice"); n.innerHTML = msg || ""; n.style.display = msg ? "block" : "none"; }
+function hideNotice() { showNotice(""); }
+function showAction(html) { const a = $("action-panel"); a.innerHTML = html || ""; a.style.display = html ? "block" : "none"; }
+function hideAction() { showAction(""); }
+function setEditing(on) { $("ans").readOnly = !on; }
+function updateControls() {
+  const p = swtState.phase, editable = p === "idle";
+  $("finish").disabled = !editable;
+  const lockPassage = !(p === "idle" || p === "done");
+  $("passage-select").disabled = lockPassage;
+  $("shuffle").disabled = lockPassage;
+  $("b-cut").disabled = !editable;
+  $("b-paste").disabled = !editable;
+  $("b-undo").disabled = !editable || !H.length;
+  $("b-redo").disabled = !editable || !RD.length;
+}
+function loadPassage(idx, opts) {
+  opts = opts || {};
+  if (!opts.force && swtState.phase !== "idle" && swtState.phase !== "done") { $("passage-select").value = currentIdx; return; }
   currentIdx = idx; $("passage-select").value = idx;
   paras = String(passages[idx].text || "").split(/\n+/).map(x => x.trim()).filter(Boolean);
   H = []; RD = []; renderPassage();
   $("ans").value = ""; showEditor(); updateCount(); $("report").innerHTML = ""; $("fmsg").textContent = ""; swtPending = null;
+  swtState.req++; swtState.phase = "idle"; swtState.origin = "idle"; swtState.remainingMs = SECONDS * 1000;
+  hideAction(); setEditing(true); updateControls();
   resetTimer();
+  showNotice(opts.notice || "");
+  if (opts.notice) $("pt-notice").scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 function shufflePassage() {
+  if (swtState.phase !== "idle" && swtState.phase !== "done") return;
   if (passages.length < 2) { loadPassage(0); return; }
   let next; do { next = Math.floor(Math.random() * passages.length); } while (next === currentIdx);
   loadPassage(next);
@@ -259,12 +296,38 @@ function shufflePassage() {
 
 /* ── countdown + word counter ── */
 function fmt(sec) { return String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0"); }
-function tick() {
-  const left = Math.max(0, Math.ceil((tEnd - Date.now()) / 1000));
-  $("timer").textContent = "Time Left " + fmt(left); $("timer").classList.toggle("red", left === 0);
-  if (left === 0) clearInterval(tTimer);
+function renderTimer(sec) { $("timer").textContent = "Time Left " + fmt(sec); $("timer").classList.toggle("red", sec === 0); }
+function timerLeftSec() { return Math.max(0, Math.ceil(swtState.remainingMs / 1000)); }
+function pauseTimer() {
+  if (swtState.timerRunning) { swtState.remainingMs = Math.max(0, tEnd - Date.now()); swtState.timerRunning = false; }
+  if (tTimer) { clearInterval(tTimer); tTimer = null; }
+  renderTimer(timerLeftSec());
 }
-function resetTimer() { clearInterval(tTimer); tEnd = Date.now() + SECONDS * 1000; tick(); tTimer = setInterval(tick, 500); }
+function tick() {
+  if (!swtState.timerRunning) return;
+  swtState.remainingMs = Math.max(0, tEnd - Date.now());
+  renderTimer(Math.ceil(swtState.remainingMs / 1000));
+  if (swtState.remainingMs <= 0) {
+    swtState.remainingMs = 0; swtState.timerRunning = false;
+    if (tTimer) { clearInterval(tTimer); tTimer = null; }
+    renderTimer(0);
+    onTimeUp();
+  }
+}
+function startTimer() {
+  pauseTimer();
+  if (swtState.remainingMs <= 0) { renderTimer(0); onTimeUp(); return; }
+  swtState.timerRunning = true; tEnd = Date.now() + swtState.remainingMs;
+  if (tTimer) clearInterval(tTimer);
+  tTimer = setInterval(tick, 250);
+  tick();
+}
+function resetTimer() {
+  pauseTimer();
+  swtState.remainingMs = SECONDS * 1000;
+  renderTimer(SECONDS);
+  startTimer();
+}
 function countWords(text) { const t = String(text).trim(); return t ? t.split(/\s+/).length : 0; }
 function updateCount() {
   const n = countWords($("ans").value);
@@ -277,6 +340,7 @@ $("ans").addEventListener("input", updateCount);
 $("b-copy").onclick = () => { const t = $("ans"); t.focus(); try { document.execCommand("copy"); } catch (e) {} };
 $("b-cut").onclick = () => { const t = $("ans"); t.focus(); try { document.execCommand("cut"); } catch (e) {} updateCount(); };
 $("b-paste").onclick = async () => {
+  if (swtState.phase !== "idle") return;
   const t = $("ans"); t.focus();
   try { const txt = await navigator.clipboard.readText(); if (txt) { t.setRangeText(txt, t.selectionStart, t.selectionEnd, "end"); updateCount(); } }
   catch (e) { try { document.execCommand("paste"); } catch (e2) {} updateCount(); }
@@ -303,31 +367,59 @@ function showMarked(f) {
 /* ── saved responses (stored in the student's account) ── */
 async function loadSaved() {
   const list = $("saved-list"), noSaves = $("no-saves");
-  const r = await PTK.api("/api/progress?tool=swt");
-  const items = (r.ok && r.data.attempts) || [];
+  let r;
+  try { r = await PTK.api("/api/progress?tool=swt"); }
+  catch (e) {
+    list.innerHTML = '<p class="pt-err"><b>Could not reach the server to load your saved responses.</b></p>';
+    $("delall").style.display = "none"; noSaves.style.display = "none"; return;
+  }
+  if (!r.ok) {
+    list.innerHTML = '<p class="pt-err"><b>' + esc((r.data && r.data.error) || "Could not load your saved responses.") + '</b></p>';
+    $("delall").style.display = "none"; noSaves.style.display = "none"; return;
+  }
+  const items = (r.data && r.data.attempts) || [];
   list.innerHTML = "";
   $("delall").style.display = items.length ? "" : "none";
   noSaves.style.display = items.length ? "none" : "block";
   items.forEach(a => {
     const div = document.createElement("div");
     div.className = "saved-entry";
-    div.innerHTML = `<div class="saved-meta">${esc(new Date(a.date).toLocaleString())} · ${esc(a.passage)} · ${esc(a.words)} words${a.fb ? " · <b>" + esc(a.score) + " / 9</b>" : ""}${a.status === "pending" ? " · <b style='color:#b45309'>⏳ waiting for AI check</b>" : ""}
+    const badge = a.status === "pending"
+      ? " · <b style='color:#b45309'>⏳ waiting for AI check</b>"
+      : a.status === "not_submitted" ? " · <b style='color:#6b7280'>Not Submitted</b>" : "";
+    div.innerHTML = `<div class="saved-meta">${esc(new Date(a.date).toLocaleString())} · ${esc(a.passage)} · ${esc(a.words)} words${a.fb ? " · <b>" + esc(a.score) + " / 9</b>" : ""}${badge}
       <a href="#" class="del" style="float:right;color:#b91c1c">Delete</a></div>${esc(a.text)}${a.status === "pending" ? `<div><button class="btn-secondary chk" style="margin-top:6px">Check now</button><div class="pm"></div></div>` : ""}${a.fb ? `<div><a href="#" class="rep" style="font-size:12px">View AI report</a><div class="repbox" style="display:none"></div></div>` : ""}`;
     if (a.fb) div.querySelector(".rep").onclick = e => { e.preventDefault(); const b = div.querySelector(".repbox"); if (b.style.display === "none") { b.innerHTML = renderReport(a.fb); b.style.display = "block"; } else b.style.display = "none"; };
     if (a.status === "pending") {
       div.querySelector(".pm").innerHTML = aiErrorHtml({ cause: a.reason, retryAt: a.retryAt, saved: true }, "answer", "this list");
       div.querySelector(".chk").onclick = async e => {
-        const b = e.target; b.disabled = true; b.textContent = "Checking… (up to 40 seconds)";
-        const x = await PTK.api("/api/swt-feedback", { method: "POST", body: JSON.stringify({ attemptId: a.id }) });
-        if (x.ok) { $("report").innerHTML = renderReport(x.data, true); loadSaved(); return; }
+        const b = e.currentTarget;
+        if (swtState.phase === "checking" || swtState.phase === "givingup") { alert("Please wait until the current check finishes."); return; }
+        b.disabled = true; b.textContent = "Checking… (up to 40 seconds)";
+        let x;
+        try { x = await PTK.api("/api/swt-feedback", { method: "POST", body: JSON.stringify({ attemptId: a.id }) }); }
+        catch (err) {
+          b.disabled = false; b.textContent = "Check now";
+          div.querySelector(".pm").innerHTML = '<p class="pt-err"><b>Could not reach the server. Please try again.</b></p>';
+          return;
+        }
+        if (x.ok) {
+          $("report").innerHTML = renderReport(x.data, false);   // includes the marked answer
+          try { $("report").scrollIntoView({ behavior: "smooth", block: "start" }); } catch (err) {}
+          loadSaved();
+          return;
+        }
         b.disabled = false; b.textContent = "Check now";
-        div.querySelector(".pm").innerHTML = x.data.cause ? aiErrorHtml(x.data, "answer", "this list") : `<p style="color:#b91c1c"><b>${esc(x.data.error || "Something went wrong.")}</b></p>`;
+        div.querySelector(".pm").innerHTML = x.data.cause ? aiErrorHtml(x.data, "answer", "this list") : `<p class="pt-err"><b>${esc(x.data.error || "Something went wrong.")}</b></p>`;
       };
     }
     div.querySelector("a.del").onclick = async e => {
       e.preventDefault();
       if (!confirm("Delete this saved response?")) return;
-      await PTK.api("/api/progress?tool=swt&id=" + encodeURIComponent(a.id), { method: "DELETE" });
+      try {
+        const x = await PTK.api("/api/progress?tool=swt&id=" + encodeURIComponent(a.id), { method: "DELETE" });
+        if (!x.ok) { alert((x.data && x.data.error) || "Could not delete this response. Please try again."); return; }
+      } catch (err) { alert("Could not reach the server. Please try again."); return; }
       loadSaved();
     };
     list.appendChild(div);
@@ -335,7 +427,10 @@ async function loadSaved() {
 }
 async function deleteAll() {
   if (!confirm("Delete ALL your saved responses? This cannot be undone.")) return;
-  await PTK.api("/api/progress?tool=swt&all=1", { method: "DELETE" });
+  try {
+    const x = await PTK.api("/api/progress?tool=swt&all=1", { method: "DELETE" });
+    if (!x.ok) { alert((x.data && x.data.error) || "Could not delete your saved responses. Please try again."); return; }
+  } catch (e) { alert("Could not reach the server. Please try again."); return; }
   loadSaved();
 }
 
@@ -360,33 +455,208 @@ function renderReport(f, inBox) {   // inBox: the marked answer is already shown
   return h + "</div>";
 }
 
-/* ── Finish: save + check with the AI ── */
-let swtPending = null;   // { id, text }: an answer saved because the AI was unavailable
-async function finish() {
-  const text = $("ans").value.trim();
-  if (countWords(text) < 3) { $("fmsg").textContent = "Write your summary first."; return; }
+/* ── Finish, 00:00 choices, and AI/network recovery ── */
+function currentAnswer() { return $("ans").value.trim(); }
+
+function showTimeUp(errorHtml) {   // the Submit now / Give up choice is only shown when the timer reaches 00:00
+  const canSubmit = countWords(currentAnswer()) >= 3;
+  showAction(`<div class="pt-choice">
+    <p class="pt-choice-t">Time is up.</p>
+    <p class="pt-choice-s">Editing is locked. ${canSubmit ? "Submit your answer for checking, or give up." : "Your answer needs at least 3 words to be submitted. You can give up instead."}</p>
+    ${errorHtml || ""}
+    <div class="act-row">
+      <button type="button" class="btn-primary" id="tu-submit"${canSubmit ? "" : " disabled"}>Submit now</button>
+      <button type="button" class="btn-secondary" id="tu-giveup">Give up</button>
+    </div>
+    <p class="pt-choice-s">Give up saves this answer as <b>Not Submitted</b> (not graded, cannot be resumed) and returns you to the passage selector.</p>
+  </div>`);
+  if ($("tu-submit")) $("tu-submit").onclick = submitNow;
+  $("tu-giveup").onclick = giveUp;
+}
+
+function onTimeUp() {
+  if (swtState.phase !== "idle") return;
+  swtState.phase = "timeup"; swtState.remainingMs = 0; swtState.timerRunning = false;
+  if (tTimer) { clearInterval(tTimer); tTimer = null; }
+  renderTimer(0);
+  setEditing(false); updateControls();
   $("fmsg").textContent = "";
-  const p = passages[currentIdx], box = $("report"), btn = $("finish");
-  btn.disabled = true; $("ans").readOnly = true; clearInterval(tTimer);
-  box.innerHTML = "<p style='font-size:14px'><b>Checking your answer…</b> This can take up to 40 seconds when the AI is busy. Please keep this page open.</p>";
-  const r = await PTK.api("/api/swt-feedback", { method: "POST", body: JSON.stringify({ passage: { id: p.id || "", title: p.title, text: p.text }, answer: text, attemptId: swtPending && swtPending.text === text ? swtPending.id : undefined }) });
-  btn.disabled = false;
-  if (!r.ok) {
-    $("ans").readOnly = false;
-    if (r.data.cause) {   // the AI could not answer: the server saved the answer; explain why and when to retry
-      swtPending = { id: r.data.attempt_id, text };
-      box.innerHTML = aiErrorHtml(r.data, "answer", "Saved Responses below") + `<button class="btn-primary" onclick="finish()">Check again</button>`;
-      loadSaved(); return;
-    }
-    box.innerHTML = `<p style="color:#b91c1c"><b>${esc(r.data.error || "Something went wrong.")}</b></p>` + (r.data.login ? "" : `<button class="btn-primary" onclick="finish()">Try again</button>`);
+  showTimeUp("");
+  try { $("action-panel").scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {}
+}
+
+function submitNow() {
+  if (swtState.phase !== "timeup") return;
+  const text = currentAnswer();
+  if (countWords(text) < 3) return;
+  doSubmit(text, "timeup");
+}
+
+function finish() {   // the normal Finish button: still submits before 00:00
+  if (swtState.phase === "idle") {
+    const text = currentAnswer();
+    if (countWords(text) < 3) { $("fmsg").textContent = "Write your summary first."; return; }
+    $("fmsg").textContent = ""; hideNotice(); hideAction();
+    pauseTimer();   // keep the time that was left in case the request fails
+    doSubmit(text, "idle");
+  } else if (swtState.phase === "timeup") submitNow();
+}
+
+async function doSubmit(text, origin) {
+  if (swtState.phase === "checking" || swtState.phase === "givingup") return;
+  const p = passages[currentIdx];
+  const reqId = ++swtState.req;
+  swtState.phase = "checking"; swtState.origin = origin;
+  hideAction(); hideNotice(); setEditing(false); updateControls();
+  $("fmsg").textContent = "";
+  $("report").innerHTML = "<p style='font-size:14px'><b>Checking your answer…</b> This can take up to 40 seconds when the AI is busy. Please keep this page open.</p>";
+  let r;
+  try {
+    r = await PTK.api("/api/swt-feedback", { method: "POST", body: JSON.stringify({
+      passage: { id: p.id || "", title: p.title, text: p.text }, answer: text,
+      attemptId: swtPending && swtPending.text === text ? swtPending.id : undefined
+    }) });
+  } catch (e) {
+    if (reqId !== swtState.req) return;
+    afterSubmitFailure(origin, { network: true });
     return;
   }
+  if (reqId !== swtState.req) return;   // a late answer must not touch a different attempt
+  if (r.ok) {
+    swtPending = null; swtState.phase = "done"; swtState.origin = "idle";
+    showMarked(r.data);
+    const warn = r.data.saved === false
+      ? '<p class="pt-warn"><b>Your report was shown, but it could not be saved to your account.</b> Copy your report before leaving this page.</p>' : "";
+    $("report").innerHTML = warn + renderReport(r.data, true) + `<div class="act-row"><button class="btn-secondary" id="again">Try again</button><button class="btn-primary" id="nextp">Next passage</button></div>`;
+    $("again").onclick = tryAgain;
+    $("nextp").onclick = () => { shufflePassage(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+    updateControls();
+    loadSaved();
+    if (r.data.saved === false) { try { $("report").scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {} }
+    return;
+  }
+  if (r.data && r.data.cause) {   // the AI could not answer: the answer is saved (unless saved is false); timer stays stopped
+    swtPending = r.data.attempt_id ? { id: r.data.attempt_id, text } : null;
+    enterAiError(r.data, origin);
+    if (r.data.saved !== false) loadSaved();
+    return;
+  }
+  afterSubmitFailure(origin, { message: r.data && r.data.error, login: r.data && r.data.login, status: r.status });
+}
+
+function afterSubmitFailure(origin, info) {
+  $("report").innerHTML = "";
+  const msg = info.network ? "Could not reach the server. Your answer is still on this page." : (info.message || "Something went wrong. Please try again.");
+  const errorHtml = `<p class="pt-err"><b>${esc(msg)}</b></p>`;
+  if (origin === "idle" && swtState.remainingMs > 0) {   // nothing was graded or saved: unlock and give the time back
+    swtState.phase = "idle"; swtState.origin = "idle";
+    showEditor(); setEditing(true); updateControls();
+    startTimer();
+    showAction(`<div class="pt-choice" style="background:#fef2f2;border-color:#fca5a5">${errorHtml}<p class="pt-choice-s">Your timer has resumed. You can try again, or keep writing until it reaches 00:00.</p><div class="act-row"><button type="button" class="btn-primary" id="err-retry">Try again</button></div></div>`);
+    $("err-retry").onclick = () => { hideAction(); finish(); };
+    return;
+  }
+  swtState.phase = "timeup"; swtState.origin = "timeup"; swtState.remainingMs = 0;
+  setEditing(false); updateControls();
+  showTimeUp(errorHtml);
+}
+
+function enterAiError(info, origin) {
+  swtState.phase = "ai_error"; swtState.origin = origin;
+  if (tTimer) { clearInterval(tTimer); tTimer = null; }
+  swtState.timerRunning = false;
+  setEditing(false); updateControls();
+  $("report").innerHTML = "";
+  const secs = timerLeftSec();
+  const resumeLabel = secs > 0 ? "Resume (" + fmt(secs) + " left)" : "Resume (time is up)";
+  const savedNote = info.saved
+    ? "Your answer was saved. Resume with the time you had left, or restart with a full 10 minutes. Your answer text is kept either way."
+    : "Your answer could not be saved to your account. It is still on this page. Resume or restart to keep working.";
+  showAction(aiErrorHtml(info, "answer", "Saved Responses below") +
+    `<div class="act-row"><button type="button" class="btn-primary" id="err-resume">${esc(resumeLabel)}</button><button type="button" class="btn-secondary" id="err-restart">Restart (10:00)</button></div>
+     <p class="pt-choice-s">${savedNote}</p>`);
+  $("err-resume").onclick = resumeAfterError;
+  $("err-restart").onclick = restartAfterError;
+  try { $("action-panel").scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {}
+}
+
+function resumeAfterError() {
+  if (swtState.phase !== "ai_error") return;
+  hideAction(); $("report").innerHTML = ""; $("fmsg").textContent = "";
+  if (swtState.remainingMs <= 0) {   // time was already up: show the Submit now / Give up choice again
+    swtState.phase = "idle";
+    onTimeUp();
+    return;
+  }
+  swtState.phase = "idle"; swtState.origin = "idle";
+  showEditor(); setEditing(true); updateControls();
+  startTimer();
+  $("ans").focus();
+}
+
+function restartAfterError() {
+  if (swtState.phase !== "ai_error") return;
+  hideAction(); $("report").innerHTML = ""; $("fmsg").textContent = "";
+  swtState.phase = "idle"; swtState.origin = "idle";
+  showEditor(); setEditing(true); updateControls();
+  swtState.remainingMs = SECONDS * 1000;
+  renderTimer(SECONDS);
+  startTimer();
+  $("ans").focus();
+}
+
+function tryAgain() {   // after a finished report: fresh attempt on the same answer, new 10:00
+  if (swtState.phase !== "done") return;
+  hideAction(); hideNotice(); $("report").innerHTML = ""; $("fmsg").textContent = "";
   swtPending = null;
-  showMarked(r.data);
-  box.innerHTML = renderReport(r.data, true) + `<div class="act-row"><button class="btn-secondary" id="again">Try again</button><button class="btn-primary" id="nextp">Next passage</button></div>`;
-  $("again").onclick = () => { showEditor(); box.innerHTML = ""; $("ans").focus(); resetTimer(); window.scrollTo({ top: $("pt-card").offsetTop - 80, behavior: "smooth" }); };
-  $("nextp").onclick = () => { shufflePassage(); window.scrollTo({ top: 0, behavior: "smooth" }); };
-  loadSaved();
+  showEditor(); setEditing(true);
+  swtState.phase = "idle"; swtState.origin = "idle";
+  swtState.remainingMs = SECONDS * 1000;
+  renderTimer(SECONDS);
+  updateControls();
+  startTimer();
+  $("ans").focus();
+  window.scrollTo({ top: $("pt-card").offsetTop - 80, behavior: "smooth" });
+}
+
+async function giveUp() {
+  if (swtState.phase !== "timeup") return;
+  const text = currentAnswer();
+  if (!text) {   // nothing to save: simply return to the passage selector
+    loadPassage(currentIdx, { force: true, notice: "You gave up. No answer was written, so nothing was saved." });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  const p = passages[currentIdx];
+  const reqId = ++swtState.req;
+  swtState.phase = "givingup"; swtState.origin = "timeup";
+  setEditing(false); updateControls();
+  showAction(`<div class="pt-choice"><p class="pt-choice-t">Saving as Not Submitted…</p><p class="pt-choice-s">Please keep this page open.</p></div>`);
+  let r;
+  try {
+    r = await PTK.api("/api/swt-feedback", { method: "POST", body: JSON.stringify({
+      draft: true, passage: { id: p.id || "", title: p.title, text: p.text }, answer: text,
+      attemptId: swtPending && swtPending.text === text ? swtPending.id : undefined
+    }) });
+  } catch (e) {
+    if (reqId !== swtState.req) return;
+    swtState.phase = "timeup"; swtState.origin = "timeup";
+    setEditing(false); updateControls();
+    showTimeUp('<p class="pt-err"><b>Could not reach the server. Your answer is still on this page.</b></p>');
+    return;
+  }
+  if (reqId !== swtState.req) return;
+  if (r.ok && r.data.saved !== false) {   // ungraded, not resumable: return to the passage selector
+    swtPending = null;
+    loadPassage(currentIdx, { force: true, notice: "Your answer was saved as <b>Not Submitted</b>. It is not graded and cannot be resumed." });
+    loadSaved();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  swtState.phase = "timeup"; swtState.origin = "timeup";
+  setEditing(false); updateControls();
+  const msg = r.data && r.data.error ? r.data.error : "Could not save your answer. Please try again.";
+  showTimeUp(`<p class="pt-err"><b>${esc(msg)}</b></p>`);
 }
 $("finish").onclick = finish;
 
