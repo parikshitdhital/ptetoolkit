@@ -1,8 +1,10 @@
 const GUIDE = require('./_guide.js');
 const L = require('./_lib.js');
 const G = require('./_gemini.js');
+const AI = require('./_ai.js');
+const { buildMarks } = require('./_marks.js');
 
-const DAILY_LIMIT = parseInt(process.env.FEEDBACK_DAILY_LIMIT || '10', 10);
+const DAILY_LIMIT = L.envInt('FEEDBACK_DAILY_LIMIT', 10);
 const MAX = { content: 3, form: 2, dsc: 2, grammar: 2, glr: 2, vocab: 2, spelling: 2 };
 
 const SYSTEM = `You are a friendly, encouraging PTE Academic essay coach. Your teacher created the guide below, which teaches ONE master template for every Write Essay question. Mark the student's essay according to THIS guide, and teach the guide through your feedback.
@@ -68,44 +70,6 @@ function clamp(n, max) { n = Math.round(Number(n)); return isNaN(n) ? 0 : Math.m
 function formScore(w) { return (w >= 200 && w <= 300) ? 2 : ((w >= 120 && w <= 380) ? 1 : 0); }
 
 const useKey = u => 'pte:fb:' + u + ':' + new Date().toISOString().slice(0, 10);
-async function overLimit(redis, username) {
-  try { return (Number(await redis.get(useKey(username))) || 0) >= DAILY_LIMIT; } catch (e) { return false; }
-}
-async function countUse(redis, username) {
-  try { const n = await redis.incr(useKey(username)); if (n === 1) await redis.expire(useKey(username), 86400); } catch (e) {}
-}
-
-// ── Highlighted mistakes ──
-// The AI says which words are wrong; we only keep those that really appear in the student's essay,
-// and store where they are (start/end positions), so nothing invented can ever be highlighted.
-const MARK_TYPES = ['grammar', 'spelling', 'vocabulary', 'punctuation', 'word order', 'missing word', 'extra word'];
-function buildMarks(essay, raw) {
-  if (!Array.isArray(raw)) return [];
-  const isWordChar = ch => !!ch && /[\p{L}\p{N}]/u.test(ch);
-  const taken = [], out = [], lower = essay.toLowerCase();
-  let cursor = 0;
-  const free = (s, e) => !taken.some(t => s < t[1] && e > t[0]);
-  const edgeOk = (hay, i, len) => !(isWordChar(hay[i]) && isWordChar(hay[i - 1])) && !(isWordChar(hay[i + len - 1]) && isWordChar(hay[i + len]));   // never match inside another word
-  const find = (hay, needle, from) => {
-    let i = hay.indexOf(needle, from);
-    while (i !== -1 && !(free(i, i + needle.length) && edgeOk(hay, i, needle.length))) i = hay.indexOf(needle, i + 1);
-    return i;
-  };
-  for (const m of raw.slice(0, 80)) {
-    const wrong = String((m && m.wrong) || '').trim();
-    if (!wrong || wrong.length > 120) continue;
-    const fix = String((m && m.fix) || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
-    if (fix === wrong) continue;
-    let i = find(essay, wrong, cursor);
-    if (i === -1) i = find(essay, wrong, 0);
-    if (i === -1) { const lw = wrong.toLowerCase(); i = find(lower, lw, cursor); if (i === -1) i = find(lower, lw, 0); }
-    if (i === -1) continue;
-    taken.push([i, i + wrong.length]); cursor = i + wrong.length;
-    const type = String((m && m.type) || '').toLowerCase().trim();
-    out.push({ s: i, e: i + wrong.length, fix, why: String((m && m.why) || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 160), type: MARK_TYPES.includes(type) ? type : 'mistake' });
-  }
-  return out.sort((a, b) => a.s - b.s).slice(0, 40);
-}
 
 // Free-tier reliability: try each model in turn, retry a few rounds, stay inside Vercel's time limit
 module.exports = async (req, res) => {
@@ -125,7 +89,7 @@ module.exports = async (req, res) => {
     if (attemptId) {
       existing = await L.findRecord(redis, key, attemptId);
       if (!existing) return res.status(404).json({ error: 'That saved essay was not found (it may have been deleted).' });
-      if (existing.feedback) return res.status(200).json(Object.assign({}, existing.feedback, { attempt_id: existing.id }));
+      if (existing.feedback) return res.status(200).json(Object.assign({}, existing.feedback, { attempt_id: existing.id, saved: true }));
       question = existing.question; essay = existing.essay; questionId = existing.questionId || '';
     }
     const words = (essay.match(/\S+/g) || []).length;
@@ -136,23 +100,33 @@ module.exports = async (req, res) => {
     const pend = async (info, status) => {
       const rec = { id: existing ? existing.id : newId, date: existing ? existing.date : new Date().toISOString(), questionId, question, essay, words, status: 'pending', reason: info.cause, retryAt: info.retryAt || null, lastTry: new Date().toISOString() };
       let saved = false;
-      try { await L.putRecord(redis, key, rec, existing ? existing.id : null, 200); saved = true; } catch (e) {}
-      return res.status(status).json({ error: G.MESSAGES[info.cause], cause: info.cause, retryAt: info.retryAt || null, retryAfterSec: info.retryAfterSec || null, limit: DAILY_LIMIT, saved, attempt_id: rec.id });
+      try { await L.putRecord(redis, key, rec, existing ? existing.id : null, 200); saved = true; }
+      catch (e) { console.error('[feedback] pending save failed:', e && e.message || e); }
+      const result = { error: G.MESSAGES[info.cause], cause: info.cause, retryAt: info.retryAt || null, retryAfterSec: info.retryAfterSec || null, limit: DAILY_LIMIT, saved };
+      if (saved) result.attempt_id = rec.id;
+      return res.status(status).json(result);
     };
 
+    const quotaKey = useKey(student.username);
     if (!process.env.GEMINI_API_KEY) return pend({ cause: 'key' }, 500);
-    if (await overLimit(redis, student.username)) return pend(G.failure('student_cap'), 429);
+    let slot;
+    try { slot = await L.reserveQuota(redis, quotaKey, DAILY_LIMIT, 86400); }
+    catch (e) { return pend(G.failure('overloaded'), 503); }
+    if (slot < 0) return pend(G.failure('student_cap'), 429);
+    const refund = async () => { try { await L.refundQuota(redis, quotaKey); } catch (e) {} };
 
     const payload = JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM }] },
       contents: [{ role: 'user', parts: [{ text: 'QUESTION:\n' + question + '\n\nSTUDENT ESSAY (' + words + ' words):\n' + essay }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
     });
-    const out = await G.askGemini(payload, { deadlineMs: 50000, rounds: 4, attemptMs: 30000, thinking: process.env.ESSAY_THINKING || 'low' });
-    if (out.fatal) return pend({ cause: 'key' }, 500);
-    if (out.busy) return pend(out, 503);
+    let out;
+    try { out = await G.askGemini(payload, { deadlineMs: 50000, rounds: 4, attemptMs: 30000, thinking: process.env.ESSAY_THINKING || 'low' }); }
+    catch (e) { await refund(); return pend(G.failure('overloaded'), 503); }
+    if (out.fatal) { await refund(); return pend({ cause: 'key' }, 500); }
+    if (out.busy) { await refund(); return pend(out, 503); }
+    if (!AI.validEssay(out.json)) { await refund(); return pend(G.failure('model'), 503); }
     const fb = out.json;
-    await countUse(redis, student.username);
 
     // Server-side scoring: form from word count, clamp the rest, total out of 90
     const c = fb.criteria || {};
@@ -168,11 +142,14 @@ module.exports = async (req, res) => {
     fb.essay_text = essay;
     fb.overall = Math.round((raw / 15) * 90);
 
+    let saved = false;
     try {  // save (or complete the pending record) in this student's history
       const attempt = { id: existing ? existing.id : newId, date: existing ? existing.date : new Date().toISOString(), questionId, question, essay, words, overall: fb.overall, status: 'done', feedback: fb };
       await L.putRecord(redis, key, attempt, existing ? existing.id : null, 200);
+      saved = true;
       fb.attempt_id = attempt.id;
-    } catch (e) { /* feedback still returned even if saving fails */ }
+    } catch (e) { console.error('[feedback] save failed:', e && e.message || e); }
+    fb.saved = saved;
     return res.status(200).json(fb);
   } catch (e) {
     return res.status(500).json({ error: 'Could not read the AI response. Please try again.' });

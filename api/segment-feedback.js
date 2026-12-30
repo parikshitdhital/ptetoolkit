@@ -5,8 +5,9 @@ const L = require('./_lib.js');
 const G = require('./_gemini.js');
 const GUIDE = require('./_guide.js');
 const { buildMarks } = require('./_marks.js');
+const AI = require('./_ai.js');
 
-const DAILY_LIMIT = parseInt(process.env.SEGMENT_DAILY_LIMIT || '30', 10);
+const DAILY_LIMIT = L.envInt('SEGMENT_DAILY_LIMIT', 30);
 const useKey = u => 'pte:segfb:' + u + ':' + new Date().toISOString().slice(0, 10);
 
 // Each drill: the fields the student fills in (max words, required) and what the AI checks.
@@ -159,10 +160,8 @@ module.exports = async (req, res) => {
     if (req.method === 'DELETE') {
       if (!(actor.role === 'owner' || username === actor.username)) return res.status(403).json({ error: 'You can only delete your own practice.' });
       if (q.all) { await redis.del(key); return res.status(200).json({ ok: true }); }
-      const all = (await redis.lrange(key, 0, -1)) || [];
-      const keep = all.filter(x => x.id !== q.id);
-      if (keep.length === all.length) return res.status(404).json({ error: 'Not found' });
-      await redis.del(key); if (keep.length) await redis.rpush(key, ...keep);
+      const deleted = await L.deleteRecord(redis, key, q.id);
+      if (!deleted) return res.status(404).json({ error: 'Not found' });
       return res.status(200).json({ ok: true });
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -173,7 +172,7 @@ module.exports = async (req, res) => {
     if (attemptId) {   // re-submit of an answer saved while the AI was unavailable
       existing = await L.findRecord(redis, key, attemptId);
       if (!existing) return res.status(404).json({ error: 'That saved answer was not found (it may have been deleted).' });
-      if (existing.feedback) return res.status(200).json({ id: existing.id, drill: existing.drill, feedback: existing.feedback });
+      if (existing.feedback) return res.status(200).json({ id: existing.id, drill: existing.drill, feedback: existing.feedback, saved: true });
       drill = existing.drill; question = existing.question; questionId = existing.questionId || ''; fields = existing.fields || {};
     } else {
       if (!DRILLS[drill]) return res.status(400).json({ error: 'Unknown practice type.' });
@@ -191,12 +190,19 @@ module.exports = async (req, res) => {
     const pend = async (info, status) => {
       const rec = { id: existing ? existing.id : newId, date: existing ? existing.date : new Date().toISOString(), drill, questionId, question, fields, status: 'pending', reason: info.cause, retryAt: info.retryAt || null };
       let saved = false;
-      try { await L.putRecord(redis, key, rec, existing ? existing.id : null, 120); saved = true; } catch (e) {}
-      return res.status(status).json({ error: G.MESSAGES[info.cause], cause: info.cause, retryAt: info.retryAt || null, retryAfterSec: info.retryAfterSec || null, limit: DAILY_LIMIT, saved, attempt_id: rec.id });
+      try { await L.putRecord(redis, key, rec, existing ? existing.id : null, 120); saved = true; }
+      catch (e) { console.error('[segment] pending save failed:', e && e.message || e); }
+      const result = { error: G.MESSAGES[info.cause], cause: info.cause, retryAt: info.retryAt || null, retryAfterSec: info.retryAfterSec || null, limit: DAILY_LIMIT, saved };
+      if (saved) result.attempt_id = rec.id;
+      return res.status(status).json(result);
     };
     if (!process.env.GEMINI_API_KEY) return pend({ cause: 'key' }, 500);
-    let used = 0; try { used = Number(await redis.get(useKey(username))) || 0; } catch (e) {}
-    if (used >= DAILY_LIMIT) return pend(G.failure('student_cap'), 429);
+    const quotaKey = useKey(username);
+    let slot;
+    try { slot = await L.reserveQuota(redis, quotaKey, DAILY_LIMIT, 86400); }
+    catch (e) { return pend(G.failure('overloaded'), 503); }
+    if (slot < 0) return pend(G.failure('student_cap'), 429);
+    const refund = async () => { try { await L.refundQuota(redis, quotaKey); } catch (e) {} };
 
     const labelled = Object.entries(D.fields).map(([k, def]) => def.label.toUpperCase() + ': ' + fields[k]).join('\n');
     const payload = JSON.stringify({
@@ -204,15 +210,21 @@ module.exports = async (req, res) => {
       contents: [{ role: 'user', parts: [{ text: 'QUESTION:\n' + question + '\n\nSTUDENT ANSWER (' + D.label + '):\n' + labelled + '\n\nFACTS:\n' + JSON.stringify(facts(drill, fields)) }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.4 }
     });
-    const out = await G.askGemini(payload, { deadlineMs: 45000, rounds: 3, attemptMs: 25000, thinking: process.env.SEGMENT_THINKING || 'low' });
-    if (out.fatal) return pend({ cause: 'key' }, 500);
-    if (out.busy) return pend(out, 503);
-    try { const n = await redis.incr(useKey(username)); if (n === 1) await redis.expire(useKey(username), 86400); } catch (e) {}
+    let out;
+    try { out = await G.askGemini(payload, { deadlineMs: 45000, rounds: 3, attemptMs: 25000, thinking: process.env.SEGMENT_THINKING || 'low' }); }
+    catch (e) { await refund(); return pend(G.failure('overloaded'), 503); }
+    if (out.fatal) { await refund(); return pend({ cause: 'key' }, 500); }
+    if (out.busy) { await refund(); return pend(out, 503); }
+    if (!AI.validSegment(out.json)) { await refund(); return pend(G.failure('model'), 503); }
 
     const feedback = cleanFeedback(drill, out.json, fields);
     const rec = { id: existing ? existing.id : newId, date: existing ? existing.date : new Date().toISOString(), drill, questionId, question, fields, status: 'done', feedback };
-    try { await L.putRecord(redis, key, rec, existing ? existing.id : null, 120); } catch (e) { /* feedback still returned */ }
-    return res.status(200).json({ id: rec.id, drill, feedback });
+    let saved = false;
+    try { await L.putRecord(redis, key, rec, existing ? existing.id : null, 120); saved = true; }
+    catch (e) { console.error('[segment] save failed:', e && e.message || e); }
+    const result = { drill, feedback, saved };
+    if (saved) result.id = rec.id;
+    return res.status(200).json(result);
   } catch (e) {
     return res.status(500).json({ error: 'Could not read the AI response. Please try again.' });
   }

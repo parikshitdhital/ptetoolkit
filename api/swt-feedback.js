@@ -1,7 +1,8 @@
 const L = require('./_lib.js');
 const G = require('./_gemini.js');
 const { buildMarks } = require('./_marks.js');
-const DAILY_LIMIT = parseInt(process.env.SWT_DAILY_LIMIT || '15', 10);
+const AI = require('./_ai.js');
+const DAILY_LIMIT = L.envInt('SWT_DAILY_LIMIT', 15);
 
 const roundHalf = n => Math.round(n * 2) / 2;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number(n) || 0));
@@ -207,7 +208,8 @@ function mergeMarks(ruleMarks, aiMarks) {
 // Shortcut-mode answers also get an automatic Content adjustment (0.5-2.0) based on how well
 // their overall structure and transition words hold together, so 9/9 is reserved for free-style answers.
 function assess(a, ai, aiDown, answer) {
-  const exempt = new Set(((ai && (ai.cap_exemptions || ai.cap_exempt)) || []).map(String));
+  const exemptList = ai && (Array.isArray(ai.cap_exemptions) ? ai.cap_exemptions : Array.isArray(ai.cap_exempt) ? ai.cap_exempt : []);
+  const exempt = new Set((exemptList || []).map(String));
   const issues = a.issues.filter(i => !(i.maybeExempt && exempt.has(i.id))).map(i => Object.assign({}, i));
   const method = a.mode === 'method';
 
@@ -323,6 +325,7 @@ module.exports = async (req, res) => {
 
     const b = req.body || {};
     const key = 'pte:prog:swt:' + student.username;
+    const isDraft = b.draft === true;   // Give up at 00:00: save the answer as Not Submitted
     let passage = String((b.passage && b.passage.text) || '').slice(0, 6000);
     let title = String((b.passage && b.passage.title) || '').slice(0, 120);
     let passageId = String((b.passage && b.passage.id) || '').slice(0, 60);
@@ -332,43 +335,76 @@ module.exports = async (req, res) => {
     if (attemptId) {   // re-submit of an answer that was saved while the AI was unavailable
       existing = await L.findRecord(redis, key, attemptId);
       if (!existing) return res.status(404).json({ error: 'That saved answer was not found (it may have been deleted).' });
-      if (existing.fb) return res.status(200).json(Object.assign({}, existing.fb, { attempt_id: existing.id }));
+      if (existing.fb) {
+        if (isDraft) return res.status(409).json({ error: 'This answer has already been checked, so it cannot be given up.', saved: true, status: 'done', attempt_id: existing.id });
+        return res.status(200).json(Object.assign({}, existing.fb, { attempt_id: existing.id, saved: true, status: 'done' }));
+      }
       passage = existing.passageText || ''; title = existing.passage || ''; passageId = existing.passageId || ''; answer = existing.text || '';
     }
+
+    const newId = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    if (isDraft) {
+      // Give up: no AI call and no daily AI quota used. The answer is kept as an
+      // ungraded "Not Submitted" record and cannot be resumed or checked later.
+      if (passage.length < 50) return res.status(400).json({ error: 'Passage missing.' });
+      if (!answer) return res.status(400).json({ error: 'Nothing to save. Write an answer before giving up.' });
+      const rec = {
+        id: existing ? existing.id : newId,
+        date: existing ? existing.date : new Date().toISOString(),
+        passageId, passage: title, text: answer,
+        words: wordsOf(answer).length, status: 'not_submitted'
+      };
+      let saved = false;
+      try { await L.putRecord(redis, key, rec, existing ? existing.id : null, 300); saved = true; }
+      catch (e) { console.error('[swt] draft save failed:', e && e.message || e); }
+      if (!saved) return res.status(503).json({ error: 'Could not save your answer. Please try again.', saved: false });
+      return res.status(200).json({ saved: true, status: 'not_submitted', attempt_id: rec.id });
+    }
+
     if (passage.length < 50) return res.status(400).json({ error: 'Passage missing.' });
     if (wordsOf(answer).length < 3) return res.status(400).json({ error: 'Write your summary first.' });
 
     // When the AI cannot check the answer, it is saved to the student's account right away
-    const newId = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     const pend = async (info, status) => {
       const rec = { id: existing ? existing.id : newId, date: existing ? existing.date : new Date().toISOString(), passageId, passage: title, passageText: passage, text: answer, words: wordsOf(answer).length, status: 'pending', reason: info.cause, retryAt: info.retryAt || null, lastTry: new Date().toISOString() };
       let saved = false;
-      try { await L.putRecord(redis, key, rec, existing ? existing.id : null, 300); saved = true; } catch (e) {}
-      return res.status(status).json({ error: G.MESSAGES[info.cause], cause: info.cause, retryAt: info.retryAt || null, retryAfterSec: info.retryAfterSec || null, limit: DAILY_LIMIT, saved, attempt_id: rec.id });
+      try { await L.putRecord(redis, key, rec, existing ? existing.id : null, 300); saved = true; }
+      catch (e) { console.error('[swt] pending save failed:', e && e.message || e); }
+      const result = { error: G.MESSAGES[info.cause], cause: info.cause, retryAt: info.retryAt || null, retryAfterSec: info.retryAfterSec || null, limit: DAILY_LIMIT, saved };
+      if (saved) result.attempt_id = rec.id;
+      return res.status(status).json(result);
     };
 
     const useKey = 'pte:fb:swt:' + student.username + ':' + new Date().toISOString().slice(0, 10);
-    let capped = false;
-    try { capped = (Number(await redis.get(useKey)) || 0) >= DAILY_LIMIT; } catch (e) {}
-    if (capped) return pend(G.failure('student_cap'), 429);
 
     const a = analyze(passage, answer);
     let ai = null, aiDown = false, failInfo = { cause: 'key' };
     if (process.env.GEMINI_API_KEY) {
+      let slot;
+      try { slot = await L.reserveQuota(redis, useKey, DAILY_LIMIT, 86400); }
+      catch (e) { return pend(G.failure('overloaded'), 503); }
+      if (slot < 0) return pend(G.failure('student_cap'), 429);
+      const refund = async () => { try { await L.refundQuota(redis, useKey); } catch (e) {} };
       const facts = {
         mode: a.mode,
         wordCount: a.wc,
         segments: a.segs.map(s => ({ text: s.text, kind: s.kind, joinerAfter: s.joiner, commaBeforeJoiner: s.comma })),
         ruleIssues: a.issues.map(i => ({ id: i.id, trait: i.trait, message: i.message, deduction: i.deduction, maybeExempt: !!i.maybeExempt }))
       };
-      const out = await G.askGemini(JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{ role: 'user', parts: [{ text: 'PASSAGE:\n' + passage + '\n\nSTUDENT ANSWER:\n' + answer + '\n\nFACTS:\n' + JSON.stringify(facts) }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
-      }), { thinking: process.env.SWT_THINKING || 'low' });
-      if (out.json && hasNumber(out.json.content) && hasNumber(out.json.vocab)) ai = out.json;
-      else if (out.json) { aiDown = true; failInfo = G.failure('model'); }
-      else { aiDown = true; failInfo = out.busy ? out : { cause: 'key' }; }
+      let out;
+      try {
+        out = await G.askGemini(JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM }] },
+          contents: [{ role: 'user', parts: [{ text: 'PASSAGE:\n' + passage + '\n\nSTUDENT ANSWER:\n' + answer + '\n\nFACTS:\n' + JSON.stringify(facts) }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
+        }), { thinking: process.env.SWT_THINKING || 'low' });
+      } catch (e) {
+        await refund();
+        return pend(G.failure('overloaded'), 503);
+      }
+      if (AI.validSwt(out.json)) ai = out.json;
+      else if (out.json) { aiDown = true; failInfo = G.failure('model'); await refund(); }
+      else { aiDown = true; failInfo = out.busy ? out : { cause: 'key' }; await refund(); }
     } else aiDown = true;
 
     if (a.mode === 'fair' && !ai) return pend(failInfo, failInfo.cause === 'key' ? 500 : 503);   // saved; free-style answers need the AI
@@ -376,10 +412,10 @@ module.exports = async (req, res) => {
     const result = assess(a, ai, aiDown, answer);
     const fb = {
       mode: a.mode, score: result.score, wordCount: a.wc, ai: result.ai,
-      strengths: strengthsOf(a).concat(((ai && ai.strengths) || []).map(x => String(x).slice(0, 200)).slice(0, 3)),
+      strengths: strengthsOf(a).concat((ai ? AI.list(ai.strengths) : []).map(x => String(x).slice(0, 200)).slice(0, 3)),
       issues: result.issues,
       joining_deduction: result.joining_deduction,
-      suggestions: ((ai && ai.suggestions) || []).map(x => String(x).slice(0, 220)).slice(0, 4),
+      suggestions: (ai ? AI.list(ai.suggestions) : []).map(x => String(x).slice(0, 220)).slice(0, 4),
       traits: result.traits,
       better_version: String((ai && ai.better_version) || '').slice(0, 800),
       summary: String((ai && ai.summary) || (aiDown ? 'The AI was unavailable, so this is only the rule-based check (punctuation, form and word count).' : '')).slice(0, 400),
@@ -389,12 +425,14 @@ module.exports = async (req, res) => {
     };
     if (aiDown && a.mode === 'method') fb.suggestions = a.issues.slice(0, 4).map(i => i.message);
 
-    try { await redis.incr(useKey); await redis.expire(useKey, 86400); } catch (e) {}
+    let saved = false;
     try {
       const rec = { id: existing ? existing.id : newId, date: existing ? existing.date : new Date().toISOString(), passageId, passage: title, text: answer, words: a.wc, score: fb.score, status: 'done', fb };
       await L.putRecord(redis, key, rec, existing ? existing.id : null, 300);
+      saved = true;
       fb.attempt_id = rec.id;
-    } catch (e) { /* the report is still returned */ }
+    } catch (e) { console.error('[swt] save failed:', e && e.message || e); }
+    fb.saved = saved;
     return res.status(200).json(fb);
   } catch (e) {
     return res.status(500).json({ error: 'Could not check the answer. Please try again.' });

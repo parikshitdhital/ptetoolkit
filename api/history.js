@@ -32,11 +32,8 @@ module.exports = async (req, res) => {
       if (!(actor.role === 'owner' || username === actor.username))
         return res.status(403).json({ error: 'You can only delete your own history.' });
       if (req.query.all) { await redis.del(key); return res.status(200).json({ ok: true }); }
-      const list = (await redis.lrange(key, 0, -1)) || [];
-      const keep = list.filter(x => x.id !== req.query.id);
-      if (keep.length === list.length) return res.status(404).json({ error: 'Attempt not found' });
-      await redis.del(key);
-      if (keep.length) await redis.rpush(key, ...keep);
+      const deleted = await L.deleteRecord(redis, key, req.query.id);
+      if (!deleted) return res.status(404).json({ error: 'Attempt not found' });
       return res.status(200).json({ ok: true });
     }
     return res.status(405).json({ error: 'Method not allowed' });

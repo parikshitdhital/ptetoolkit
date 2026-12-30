@@ -55,11 +55,8 @@ module.exports = async (req, res) => {
     if (req.method === 'DELETE') {  // owner: anyone's; everyone else: only their own
       if (!(actor.role === 'owner' || username === actor.username)) return res.status(403).json({ error: 'You can only delete your own progress.' });
       if (req.query.all) { await redis.del(k); return res.status(200).json({ ok: true }); }
-      const list = (await redis.lrange(k, 0, -1)) || [];
-      const keep = list.filter(x => x.id !== req.query.id);
-      if (keep.length === list.length) return res.status(404).json({ error: 'Not found' });
-      await redis.del(k);
-      if (keep.length) await redis.rpush(k, ...keep);
+      const deleted = await L.deleteRecord(redis, k, req.query.id);
+      if (!deleted) return res.status(404).json({ error: 'Not found' });
       return res.status(200).json({ ok: true });
     }
     return res.status(405).json({ error: 'Method not allowed' });

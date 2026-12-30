@@ -15,7 +15,7 @@ function cleanSections(input) {
   if (!Array.isArray(input) || !input.length || input.length > 10) return null;
   const out = [];
   for (const s of input) {
-    const label = String((s && s.label) || '').trim().slice(0, 60);
+    const label = String((s && s.label) || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
     const sentences = (Array.isArray(s && s.sentences) ? s.sentences : [])
       .map(x => String(x).trim().slice(0, 300)).filter(Boolean).slice(0, 60);
     if (!label) return null;

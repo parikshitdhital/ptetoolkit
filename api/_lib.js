@@ -1,5 +1,10 @@
 const crypto = require('crypto');
 
+function envInt(name, fallback) {
+  const n = parseInt(process.env[name], 10);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
 function getRedis() {
   const url = process.env.UPSTASH_REDIS_REST_URL, token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN missing in Vercel (add them, then redeploy)');
@@ -93,18 +98,76 @@ function clearSessionCookie() {
   return SESSION_COOKIE + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
 }
 
+/* ───────────── atomic quota counters ───────────── */
+const RESERVE_QUOTA_SCRIPT = `
+local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
+local limit = tonumber(ARGV[1])
+if cur >= limit then return -1 end
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2])) end
+return n
+`;
+const REFUND_QUOTA_SCRIPT = `
+local n = tonumber(redis.call('GET', KEYS[1]) or '0')
+if n <= 0 then return 0 end
+return redis.call('DECR', KEYS[1])
+`;
+async function reserveQuota(redis, key, limit, ttlSec) {
+  const lim = Math.max(0, Math.floor(Number(limit) || 0));
+  const n = Number(await redis.eval(RESERVE_QUOTA_SCRIPT, [key], [String(lim), String(ttlSec || 86400)]));
+  return Number.isFinite(n) ? n : -1;
+}
+async function refundQuota(redis, key) {
+  const n = Number(await redis.eval(REFUND_QUOTA_SCRIPT, [key], []));
+  return Number.isFinite(n) ? n : 0;
+}
+
+/* ───────────── atomic record store on the existing Redis lists ───────────── */
+// Every record is built with `id` as its first JSON field. The scripts match
+// that top-level prefix instead of parsing JSON, because cjson is not exposed
+// in Upstash's serverless Lua sandbox.
+const PUT_RECORD_SCRIPT = `
+local key = KEYS[1]
+local item = ARGV[1]
+local replaceId = ARGV[2]
+local cap = tonumber(ARGV[3]) or 200
+if replaceId ~= '' then
+  local list = redis.call('LRANGE', key, 0, -1)
+  local needle = '{"id":"' .. replaceId .. '"'
+  for i = 1, #list do
+    if string.sub(list[i], 1, #needle) == needle then
+      redis.call('LSET', key, i - 1, item)
+      return 'replaced'
+    end
+  end
+end
+redis.call('LPUSH', key, item)
+redis.call('LTRIM', key, 0, cap - 1)
+return 'pushed'
+`;
+const DELETE_RECORD_SCRIPT = `
+local key = KEYS[1]
+local id = ARGV[1]
+local list = redis.call('LRANGE', key, 0, -1)
+local needle = '{"id":"' .. id .. '"'
+for i = 1, #list do
+  if string.sub(list[i], 1, #needle) == needle then
+    redis.call('LREM', key, 1, list[i])
+    return 1
+  end
+end
+return 0
+`;
+
 // Save a record at the top of a student's list, or replace an existing one (same id) when re-submitting
 async function putRecord(redis, key, rec, replaceId, cap) {
-  if (replaceId) {
-    const list = (await redis.lrange(key, 0, -1)) || [];
-    const i = list.findIndex(x => x.id === replaceId);
-    if (i >= 0) { list[i] = rec; await redis.del(key); await redis.rpush(key, ...list); return; }
-  }
-  await redis.lpush(key, rec);
-  await redis.ltrim(key, 0, (cap || 200) - 1);
+  return await redis.eval(PUT_RECORD_SCRIPT, [key], [JSON.stringify(rec), replaceId ? String(replaceId) : '', String(cap || 200)]);
+}
+async function deleteRecord(redis, key, id) {
+  return Number(await redis.eval(DELETE_RECORD_SCRIPT, [key], [String(id)])) === 1;
 }
 async function findRecord(redis, key, id) {
   return ((await redis.lrange(key, 0, -1)) || []).find(x => x.id === id) || null;
 }
 
-module.exports = { putRecord, findRecord, getRedis, checkOwnerPw, ownerToken, hashPw, checkPw, sign, verify, getStudent, cleanUsername, getActor, isOwner, canManageContent, canViewStudents, canViewTarget, SESSION_COOKIE, sessionCookie, clearSessionCookie };
+module.exports = { envInt, putRecord, deleteRecord, findRecord, getRedis, checkOwnerPw, ownerToken, hashPw, checkPw, sign, verify, getStudent, cleanUsername, getActor, isOwner, canManageContent, canViewStudents, canViewTarget, SESSION_COOKIE, sessionCookie, clearSessionCookie, reserveQuota, refundQuota };
